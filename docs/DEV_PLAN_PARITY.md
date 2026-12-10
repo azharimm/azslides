@@ -11,31 +11,31 @@ Parity pass 1 hanya mengerjakan landing hero + auth + token. Sisanya dibangun ul
 dengan interpretasi sendiri. Ukuran gap yang terukur hari ini (10 Dec, screenshot live
 dibandingkan langsung dengan `shots/`):
 
-| Ukuran | Design (`src/*.css`) | Live (`styles.css`) |
-|---|---|---|
-| Total CSS | 94.696 byte | 31.823 byte |
-| Class selector unik | 538 | 168 |
-| Token warna/font (`tokens.css`) | 37 variabel | 36 ter-port (hanya `--bg` belum) |
+| Ukuran                          | Design (`src/*.css`) | Live (`styles.css`)              |
+| ------------------------------- | -------------------- | -------------------------------- |
+| Total CSS                       | 94.696 byte          | 31.823 byte                      |
+| Class selector unik             | 538                  | 168                              |
+| Token warna/font (`tokens.css`) | 37 variabel          | 36 ter-port (hanya `--bg` belum) |
 
 Class per file design yang **belum ada** di live CSS/TSX sama sekali:
 
-| File design | Class | Belum ter-port | Contoh yang hilang |
-|---|---:|---:|---|
-| `components.css` | 121 | 46 | `logo-mark`, `brand-lock`, `tgl/tico`, `kbd`, `toasts/tbtn`, `scrim`, `mnav`, `soon-b` |
-| `landing.css` | 107 | 49 | `keyflow/kf-node`, `lang-demo`, `ex-stage/ex-tabs`, `term`, `feat`, `final-in` |
-| `editor.css` | 70 | 36 | `panel/pbody`, `ebody`, `cmp/diff`, `lk`, `mob-note`, `svst` |
-| `settings.css` | 55 | 30 | `llm/pgrid/plogo`, `kform`, `klife`, `ucards`, `ledger`, `danger-z` |
-| `new.css` | 57 | 21 | `genhero/gthumbs`, `donebox`, `lchip/layopts`, `tpls` |
-| `auth.css` | 30 | 13 | `gbtn/g-logo/g-spin`, `af-ic/af-view` |
-| `dashboard.css` | 26 | 12 | `dgrid`, `dk-m`, `banner`, `dhead` |
-| `present.css` | 30 | 14 | `ptr-*` (presenter view), `ov-grid`, `clock` |
-| `onboarding.css` | 14 | 7 | `ob-card`, `mock-ui`, `pair`, `opts` |
-| `templates.css` | 7 | 7 | seluruh `ts-grid/ts-cell/ts-rowlab` |
-| `slides.css` | 40 | 8 | `ly-quote`, `qm`, `lnum`, `sl-foot`, `thumb-in` |
+| File design      | Class | Belum ter-port | Contoh yang hilang                                                                     |
+| ---------------- | ----: | -------------: | -------------------------------------------------------------------------------------- |
+| `components.css` |   121 |             46 | `logo-mark`, `brand-lock`, `tgl/tico`, `kbd`, `toasts/tbtn`, `scrim`, `mnav`, `soon-b` |
+| `landing.css`    |   107 |             49 | `keyflow/kf-node`, `lang-demo`, `ex-stage/ex-tabs`, `term`, `feat`, `final-in`         |
+| `editor.css`     |    70 |             36 | `panel/pbody`, `ebody`, `cmp/diff`, `lk`, `mob-note`, `svst`                           |
+| `settings.css`   |    55 |             30 | `llm/pgrid/plogo`, `kform`, `klife`, `ucards`, `ledger`, `danger-z`                    |
+| `new.css`        |    57 |             21 | `genhero/gthumbs`, `donebox`, `lchip/layopts`, `tpls`                                  |
+| `auth.css`       |    30 |             13 | `gbtn/g-logo/g-spin`, `af-ic/af-view`                                                  |
+| `dashboard.css`  |    26 |             12 | `dgrid`, `dk-m`, `banner`, `dhead`                                                     |
+| `present.css`    |    30 |             14 | `ptr-*` (presenter view), `ov-grid`, `clock`                                           |
+| `onboarding.css` |    14 |              7 | `ob-card`, `mock-ui`, `pair`, `opts`                                                   |
+| `templates.css`  |     7 |              7 | seluruh `ts-grid/ts-cell/ts-rowlab`                                                    |
+| `slides.css`     |    40 |              8 | `ly-quote`, `qm`, `lnum`, `sl-foot`, `thumb-in`                                        |
 
 Temuan struktural terbesar (sumber "UI tidak sama persis"):
 
-1. **Chrome salah untuk halaman aplikasi.** Live membungkus *semua* rute dengan top-nav
+1. **Chrome salah untuk halaman aplikasi.** Live membungkus _semua_ rute dengan top-nav
    `Chrome.tsx` yang sama (`main.tsx` root route). Design memakai 4 chrome berbeda:
    - Marketing top-nav (landing, auth, onboarding versi mini) — `components.css .nav`
    - **Sidebar aplikasi** (dashboard, new, settings) — `shell.js AZ.side()`: logo, tombol
@@ -86,7 +86,18 @@ dan state ke design**, bukan fitur baru.
 
 ## 3. Fase pengerjaan
 
-### P0 — Harness screenshot & baseline (½ hari)
+### P0 — Harness screenshot & baseline (½ hari) ✅ SELESAI 10 Dec 2026
+
+Hasil P0 (commit parity P0): `scripts/parity-shots.mjs` + `scripts/parity-seed.ts` +
+`scripts/parity-diff.py`, baseline lengkap di `docs/PARITY_BASELINE.md`. Dari 113 job
+(52 state × varian flag `screens.json` + 2 ekstra `shoot.py`), **89 ter-capture & ter-diff**
+(median 15,6%, mean 22,7%, terbaik `onb-1-1440` 5,6%, terburuk `templates-full-1440-dark`
+60,6%) dan **24 blocked** dengan alasan tertulis per state — semuanya butuh API key AI
+aktif (state BYOK/provider/revisi/generate) atau jalur error ekspor client-side. 4 file
+`v2-*.jpg` di `shots/` tidak berasal dari `screens.json` sehingga tidak masuk harness.
+Toleransi diff yang dipakai untuk baseline: piksel dihitung berbeda bila selisih channel
+RGB > 24/255. Angka ini adalah foto sebelum perbaikan (deviasi §8 ikut terhitung).
+
 - [ ] Script `scripts/parity-shots.mjs`: drive Chromium headless (cache Playwright yang sudah
       ada di mesin, tanpa menambah dependensi runtime) ke live lokal (API + web + dev-login)
       dan ke daftar state dari `screens.json`.
@@ -98,6 +109,7 @@ dan state ke design**, bukan fitur baru.
   angka baseline tertulis di PR.
 
 ### P1 — Fondasi komponen (1–1½ hari) — kerjakan pertama, semua halaman ikut naik
+
 File design: `tokens.css` (sudah ~lengkap, tambah `--bg`), `components.css`, `core.js`, `shell.js`.
 File live: `styles.css` (pecah per halaman mengikuti nama file design), `components/Chrome.tsx`,
 `session.tsx`, `index.html` (script init tema).
@@ -126,6 +138,7 @@ File live: `styles.css` (pecah per halaman mengikuti nama file design), `compone
   kecuali daftar DROP di §8; screenshot shell + 1 slide cover cocok dengan mockup.
 
 ### P2 — Landing penuh + Templates showcase (1½ hari)
+
 File design: `landing.html/.css/.js`, `templates.html/.css/.js`, `slides.js` (data contoh).
 File live: `pages/Landing.tsx`, `pages/Templates.tsx`, `examples.ts`.
 
@@ -155,6 +168,7 @@ File live: `pages/Landing.tsx`, `pages/Templates.tsx`, `examples.ts`.
   dalam toleransi harness P0 (deviasi copy PPTX dikecualikan secara eksplisit).
 
 ### P3 — Auth & Onboarding semua state (½ hari)
+
 File design: `auth.html/.css/.js`, `onboarding.html/.css/.js`. File live: `pages/Auth.tsx`,
 `pages/Onboarding.tsx`.
 
@@ -173,6 +187,7 @@ File design: `auth.html/.css/.js`, `onboarding.html/.css/.js`. File live: `pages
 - **Acceptance:** `auth-*` (6 state × light/dark/mobile sesuai flags), `onb-1/2/3` cocok.
 
 ### P4 — Dashboard + Settings di dalam AppShell (1½ hari)
+
 File design: `dashboard.*`, `settings.*`, `shell.js`. File live: `pages/Dashboard.tsx`,
 `pages/Settings.tsx`, `components/ProviderSettings.tsx`, `components/UsagePanel.tsx`.
 
@@ -206,6 +221,7 @@ File design: `dashboard.*`, `settings.*`, `shell.js`. File live: `pages/Dashboar
   `st-data` cocok, termasuk `-390` dan `-dark`.
 
 ### P5 — Alur New presentation (1 hari)
+
 File design: `new.*` (state terbanyak: 11). File live: `pages/NewDeck.tsx`.
 
 - [ ] Header stepper (back, "New presentation", 1 Input — 2 Outline — 3 Slides),
@@ -230,6 +246,7 @@ File design: `new.*` (state terbanyak: 11). File live: `pages/NewDeck.tsx`.
 - **Acceptance:** 11 state `new-*` cocok × flags dark/id/390.
 
 ### P6 — Editor + modal ekspor PPTX (1½ hari)
+
 File design: `editor.*` (+ state ekspor di editor). File live: `pages/DeckView.tsx`,
 `components/ExportModal.tsx`. Editor **tidak** dibungkus Chrome/AppShell.
 
@@ -258,6 +275,7 @@ File design: `editor.*` (+ state ekspor di editor). File live: `pages/DeckView.t
   `ed-export*` (4, versi PPTX) cocok × flags dark/id/390.
 
 ### P7 — Presenter + sapuan mobile + QA akhir (1 hari)
+
 File design: `present.*`. File live: `pages/Presenter.tsx` (route dibuat chromeless).
 
 - [ ] Presenter tanpa chrome: latar panggung gelap, HUD pill bawah tengah
@@ -311,16 +329,16 @@ redirect URI + key sponsor — tidak berubah oleh plan ini).
 
 ## 8. Deviasi yang disengaja (design → live, sudah diputuskan sebelumnya)
 
-| # | Design | Live (keputusan) | Alasan |
-|---|---|---|---|
-| D1 | Ekspor PDF + Slidev ZIP/source | Satu ekspor **PPTX native editable** di browser | Keputusan 10 Dec: PPTX-only, VPS/Chromium ditunda |
-| D2 | Hero badge "SLIDEV INSIDE", kartu `slides.md`, badge PDF, terminal `slides.yaml` | `deck.pptx`, badge PPTX, pohon deck PPTX/JSON | Konsekuensi D1 |
-| D3 | Copy FAQ/onboarding/export menyebut PDF & source | Menyebut PPTX yang bisa diedit | Konsekuensi D1 |
-| D4 | Tag "Design mockup · placeholder data", kursor demo, user Demo | Data user/deck asli | Bukan produk; screenshot design pun `clean=1` |
-| D5 | `hero.mp4`/`flow.mp4`/`present-export.mp4` | Animasi CSS/JS langsung (siklus landing.js) | Video hanya untuk materi promosi |
-| D6 | `index.html` indeks layar | Tidak di-port (alat internal design) | — |
-| D7 | Login email/password (state lama jatuh ke Google) | Google-only sejak awal | Keputusan 9 Dec |
-| D8 | Nama model "Tested text model (name confirmed at launch)" | Dipertahankan sampai nama final diputuskan | Pertanyaan terbuka design §9 |
+| #   | Design                                                                           | Live (keputusan)                                | Alasan                                            |
+| --- | -------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------- |
+| D1  | Ekspor PDF + Slidev ZIP/source                                                   | Satu ekspor **PPTX native editable** di browser | Keputusan 10 Dec: PPTX-only, VPS/Chromium ditunda |
+| D2  | Hero badge "SLIDEV INSIDE", kartu `slides.md`, badge PDF, terminal `slides.yaml` | `deck.pptx`, badge PPTX, pohon deck PPTX/JSON   | Konsekuensi D1                                    |
+| D3  | Copy FAQ/onboarding/export menyebut PDF & source                                 | Menyebut PPTX yang bisa diedit                  | Konsekuensi D1                                    |
+| D4  | Tag "Design mockup · placeholder data", kursor demo, user Demo                   | Data user/deck asli                             | Bukan produk; screenshot design pun `clean=1`     |
+| D5  | `hero.mp4`/`flow.mp4`/`present-export.mp4`                                       | Animasi CSS/JS langsung (siklus landing.js)     | Video hanya untuk materi promosi                  |
+| D6  | `index.html` indeks layar                                                        | Tidak di-port (alat internal design)            | —                                                 |
+| D7  | Login email/password (state lama jatuh ke Google)                                | Google-only sejak awal                          | Keputusan 9 Dec                                   |
+| D8  | Nama model "Tested text model (name confirmed at launch)"                        | Dipertahankan sampai nama final diputuskan      | Pertanyaan terbuka design §9                      |
 
 ## 9. Pertanyaan untuk diputuskan sebelum/saat GO
 
