@@ -236,7 +236,7 @@ const en = {
     "Paste your notes or type a topic. You'll review an editable outline before any slides are written.",
   "dashboard.limitsLine": "Up to 12,000 characters · 5–10 slides · English or Indonesian",
   "dashboard.privateNote":
-    "Decks are private to your account. Your input stays inside the deck until you delete it. Deleting a deck makes it inaccessible right away; stored files are cleaned within 24 hours.",
+    "Decks are private to your account. Your input stays inside the deck until you delete it. Deleting a deck makes it inaccessible right away; storage is cleaned within 24 hours and backups expire within 30 days.",
   "dashboard.limitBanner": "You've reached 20 of 20 decks.",
   "dashboard.limitBody":
     "Delete a deck you no longer need before creating or duplicating another. Deleting a deck doesn't return the free credit.",
@@ -598,6 +598,158 @@ const en = {
     "Generated locally in your browser. Text, code, diagrams, and speaker notes stay editable. Install Plus Jakarta Sans and JetBrains Mono for the closest font match.",
   "preview.prev": "Previous",
   "preview.next": "Next",
+
+  "dashboard.whatCounts": "What counts as AI use?",
+  "dashboard.pausedTitle": "The free trial is temporarily unavailable.",
+  "dashboard.freeUsed": "Free presentation used",
+  "dashboard.seeExamples": "See examples",
+  "dashboard.openEditor": "Open editor",
+  "dashboard.renamedToast": "Deck renamed.",
+  "dashboard.copiedToast": "Copy created.",
+  "dashboard.deletedToast": "Deck deleted.",
+  "dashboard.dupFull": "You're at 20 of 20 decks. Delete one first.",
+  "dashboard.decksWord": "decks",
+  "dashboard.del1":
+    "It becomes inaccessible right away, including its preview, PPTX and source files.",
+  "dashboard.del2":
+    "Stored files are cleaned within 24 hours. Backups expire within 30 days and are never used to bring it back.",
+  "dashboard.del3": "Deleting doesn't return your free AI credit.",
+
+  "settings.privacyTab": "Privacy & retention",
+  "settings.sections": "Settings sections",
+  "settings.acctSub": "You sign in with Google. AzSlides has no password of its own.",
+  "settings.managedGoogle": "Managed in your Google account",
+  "settings.langSub": "Menus, statuses, errors and emails",
+  "settings.langNote": "Saved to your account and this device. Never translates your decks.",
+  "settings.deckLangSub": "Default language for new decks",
+  "settings.deckLangNote": "You can change a deck's language when you create it.",
+  "settings.sessions": "Sessions",
+  "settings.sessionsSub": "Signing out also forgets any active API key",
+  "settings.thisDevice": "This device · active now",
+  "settings.deleteAccountSub": "Deletes all your decks and their files",
+  "settings.deleteAccountBody":
+    "Your account becomes inaccessible right away. Stored files are cleaned within 24 hours; backups expire within 30 days and aren't used to restore deleted data.",
+  "settings.deleteModalBody":
+    "This deletes all your decks and their files. Download anything you want to keep first.",
+  "settings.what": "What",
+  "settings.howLong": "How long",
+  "settings.ret1": "Your decks, including the input you pasted",
+  "settings.ret1v": "Until you delete the deck or your account",
+  "settings.ret2": "Snapshot before an AI revision",
+  "settings.ret2v": "Kept with the deck",
+  "settings.ret3": "Files from a failed job",
+  "settings.ret3v": "Cleaned within 24 hours",
+  "settings.ret4": "PPTX and preview cache",
+  "settings.ret4v": "May be cleared anytime; rebuilt from your source without AI",
+  "settings.ret5": "Diagnostic metadata (no prompts, no keys)",
+  "settings.ret5v": "Up to 7 days",
+  "settings.ret6": "Your API key",
+  "settings.ret6v":
+    "Encrypted server cache for your signed-in session; forgotten when you sign out or after 12 hours of inactivity. Never in the database or logs.",
+  "settings.ret7": "A deleted deck",
+  "settings.ret7v":
+    "Inaccessible immediately; storage cleaned within 24 hours; backups expire within 30 days",
+  "settings.dataSelfHost":
+    "Running your own instance? The owner of a self-hosted instance controls its storage and backups. The self-host guide explains the differences.",
+  "settings.dataNoChat":
+    "We don't keep AI conversations. AzSlides stores structured deck content and the minimum needed to run jobs and the free-credit ledger.",
+
+  "provider.savedCount": "saved",
+  "provider.pickOne":
+    "Pick one provider for AI jobs. Your key is only sent to the provider you chose.",
+  "provider.statusSaved": "Saved",
+  "provider.statusTesting": "Testing",
+  "provider.statusForgotten": "Forgotten",
+  "provider.statusAttention": "Needs attention",
+  "provider.connect": "Connect ",
+  "provider.whereKey": "Where do I find my key?",
+  "provider.expiredTitle": "Your key was forgotten.",
+  "provider.expiredBody":
+    "A key is forgotten when you sign out, after 12 hours of inactivity, or when you press “Forget key now”. Enter it again to keep using AI — we never fall back to a paid platform key.",
+  "provider.baseUrlHint":
+    "The OpenAI-compatible endpoint of the service you use. We don't check who runs it.",
+  "provider.modelName": "Model name",
+  "provider.modelNamePlaceholder": "e.g. my-model-name",
+  "provider.modelHint":
+    "We only offer models we've tested for structured output in English and Indonesian.",
+  "provider.modelOption": "Tested text model (name confirmed at launch)",
+  "provider.keyPlaceholder": "Paste your {provider} API key",
+  "provider.showKey": "Show key",
+  "provider.keyHint": "Masked while you type. Sent over HTTPS and used only for {provider}.",
+  "provider.ack":
+    "I understand AI usage is billed by {provider} to my account, and their data policy applies to what's sent.",
+  "provider.testActivate": "Test & activate for this signed-in session",
+  "provider.officialPricing": "Official pricing",
+  "provider.testNote": "Testing makes one tiny request to {provider} to check the key and model.",
+  "provider.activeTitle": "Key active for this signed-in session",
+  "provider.activeBody": "Held in an encrypted server cache for your signed-in session.",
+  "provider.lifeMonitor":
+    "Stays active while you're signed in on this browser — long editing sessions included.",
+  "provider.lifeSignout": "Forgotten when you sign out.",
+  "provider.lifeIdle": "Forgotten after 12 hours of inactivity.",
+  "provider.maskNote": "We never show your key again — not even part of it.",
+  "provider.replace": "Replace key",
+  "provider.forgetSub": "It's removed from the server cache right away.",
+  "provider.keepKey": "Keep key",
+  "provider.forgetKey": "Forget key",
+  "provider.forgetWarn": "A running AI job tied to this key will fail. Your deck stays as it is.",
+  "provider.needKey": "Enter an API key first.",
+  "provider.needAck": "Please confirm the billing note first.",
+  "provider.activatedToast": "Key active for this signed-in session.",
+  "provider.forgotToast": "Key forgotten.",
+  "provider.flowTitle": "What happens to your key",
+  "provider.flow1": "Sent over HTTPS to the AzSlides backend.",
+  "provider.flow2":
+    "Kept in an encrypted server cache for your signed-in session, so jobs can run.",
+  "provider.flow3":
+    "Used only for the provider you chose. A key for one provider is never sent to another.",
+  "provider.flow4":
+    "Forgotten when you sign out, after 12 hours of inactivity, when a job is cancelled, or when you press “Forget key now”.",
+  "provider.neverStored": "Never stored in:",
+  "provider.chipDatabase": "database",
+  "provider.chipLocal": "localStorage",
+  "provider.chipLogs": "logs",
+  "provider.chipAnalytics": "analytics",
+  "provider.chipDecks": "decks",
+  "provider.chipExports": "exports",
+  "provider.chipErrors": "error reports",
+  "provider.neverNote":
+    "The provider receives what's sent for each job. We can't promise what they retain — their policy applies.",
+  "provider.eRejectedT": "Key rejected.",
+  "provider.eRejectedB":
+    "OpenAI didn't accept this key. Check it was copied fully, or create a new one.",
+  "provider.eBillingT": "Billing or quota issue.",
+  "provider.eBillingB":
+    "Your provider account needs billing set up or has hit its quota. Nothing was charged by AzSlides.",
+  "provider.eModelT": "Model unavailable.",
+  "provider.eModelB": "The tested model isn't available for this key right now.",
+  "provider.eRateT": "Rate limited.",
+  "provider.eRateB": "Too many requests in a short time. Wait a minute, then retry.",
+  "provider.eTimeoutT": "Timed out.",
+  "provider.eTimeoutB": "The provider didn't respond in time. Retrying continues the same job.",
+  "provider.eInvalidT": "Invalid result.",
+  "provider.eInvalidB": "The response didn't match the slide structure after one repair attempt.",
+
+  "usage.freeTitle": "Free AI presentation",
+  "usage.left": "left",
+  "usage.availableShort": "Available",
+  "usage.availableNote": "Unlocked when your account is created with Google",
+  "usage.reservedShort": "Reserved",
+  "usage.decksTitle": "Decks",
+  "usage.decksLimitNote": "The limit is checked before you create or duplicate a deck.",
+  "usage.storageTitle": "Storage",
+  "usage.usesAiTitle": "Uses AI (your key after the free one)",
+  "usage.usesAi1": "Creating a new deck: outline + slides",
+  "usage.usesAi2": "Regenerating a whole deck",
+  "usage.usesAi3": "A new outline with AI",
+  "usage.usesAi4": "Revising one slide: shorten, clarify, instruction",
+  "usage.alwaysFreeTitle": "Always free, never uses AI",
+  "usage.free1": "Editing the outline and slides by hand",
+  "usage.free2": "Switching templates, reordering, speaker notes",
+  "usage.free3": "Presenting and PPTX exports — and retrying them",
+  "usage.free4": "Failed or cancelled generations",
+  "usage.hostedNote":
+    "The hosted app also applies per-account rate limits and a daily budget for free presentations. When that budget is reached, the free trial pauses for the day — your own key keeps working.",
 };
 
 export type StringKey = keyof typeof en;
@@ -841,7 +993,7 @@ const id: Record<StringKey, string> = {
     "Tempel catatan atau ketik topik. Kamu akan meninjau kerangka yang bisa diedit sebelum slide ditulis.",
   "dashboard.limitsLine": "Maks. 12.000 karakter · 5–10 slide · English atau Bahasa Indonesia",
   "dashboard.privateNote":
-    "Deck bersifat privat untuk akunmu. Inputmu tetap di dalam deck sampai kamu menghapusnya. Menghapus deck membuatnya langsung tidak dapat diakses; file tersimpan dibersihkan dalam 24 jam.",
+    "Deck bersifat privat untuk akunmu. Inputmu tetap di dalam deck sampai kamu menghapusnya. Menghapus deck membuatnya langsung tidak dapat diakses; penyimpanan dibersihkan dalam 24 jam dan cadangan kedaluwarsa dalam 30 hari.",
   "dashboard.limitBanner": "Kamu sudah mencapai 20 dari 20 deck.",
   "dashboard.limitBody":
     "Hapus deck yang tidak dibutuhkan sebelum membuat atau menduplikasi deck lain. Menghapus deck tidak mengembalikan jatah gratis.",
@@ -1202,6 +1354,163 @@ const id: Record<StringKey, string> = {
     "Dibuat lokal di browser kamu. Teks, kode, diagram, dan catatan pembicara tetap bisa diedit. Pasang Plus Jakarta Sans dan JetBrains Mono agar font paling mirip.",
   "preview.prev": "Sebelumnya",
   "preview.next": "Berikutnya",
+
+  "dashboard.whatCounts": "Apa yang dihitung pemakaian AI?",
+  "dashboard.pausedTitle": "Percobaan gratis sementara tidak tersedia.",
+  "dashboard.freeUsed": "Presentasi gratis terpakai",
+  "dashboard.seeExamples": "Lihat contoh",
+  "dashboard.openEditor": "Buka editor",
+  "dashboard.renamedToast": "Nama deck diganti.",
+  "dashboard.copiedToast": "Salinan dibuat.",
+  "dashboard.deletedToast": "Deck dihapus.",
+  "dashboard.dupFull": "Kamu sudah 20 dari 20 deck. Hapus satu dulu.",
+  "dashboard.decksWord": "deck",
+  "dashboard.del1":
+    "Deck langsung tidak dapat diakses, termasuk preview, PPTX, dan file sumbernya.",
+  "dashboard.del2":
+    "File tersimpan dibersihkan dalam 24 jam. Cadangan kedaluwarsa dalam 30 hari dan tidak dipakai untuk memulihkannya.",
+  "dashboard.del3": "Menghapus tidak mengembalikan jatah AI gratismu.",
+
+  "settings.privacyTab": "Privasi & retensi",
+  "settings.sections": "Bagian pengaturan",
+  "settings.acctSub": "Kamu masuk dengan Google. AzSlides tidak punya password sendiri.",
+  "settings.managedGoogle": "Dikelola di akun Google-mu",
+  "settings.langSub": "Menu, status, error, dan email",
+  "settings.langNote": "Disimpan di akun dan perangkat ini. Tidak pernah menerjemahkan deck-mu.",
+  "settings.deckLangSub": "Bahasa bawaan untuk deck baru",
+  "settings.deckLangNote": "Bahasa deck bisa diubah saat kamu membuatnya.",
+  "settings.sessions": "Sesi",
+  "settings.sessionsSub": "Keluar juga melupakan API key yang aktif",
+  "settings.thisDevice": "Perangkat ini · aktif sekarang",
+  "settings.deleteAccountSub": "Menghapus semua deck dan file-nya",
+  "settings.deleteAccountBody":
+    "Akunmu langsung tidak dapat diakses. File tersimpan dibersihkan dalam 24 jam; cadangan kedaluwarsa dalam 30 hari dan tidak dipakai untuk memulihkan data yang dihapus.",
+  "settings.deleteModalBody":
+    "Ini menghapus semua deck beserta file-nya. Unduh dulu yang ingin kamu simpan.",
+  "settings.what": "Apa",
+  "settings.howLong": "Berapa lama",
+  "settings.ret1": "Deck-mu, termasuk input yang kamu tempel",
+  "settings.ret1v": "Sampai kamu menghapus deck atau akun",
+  "settings.ret2": "Snapshot sebelum revisi AI",
+  "settings.ret2v": "Disimpan bersama deck",
+  "settings.ret3": "File dari pekerjaan gagal",
+  "settings.ret3v": "Dibersihkan dalam 24 jam",
+  "settings.ret4": "Cache PPTX dan preview",
+  "settings.ret4v": "Bisa dihapus kapan saja; dibangun ulang dari sumber tanpa AI",
+  "settings.ret5": "Metadata diagnostik (tanpa prompt, tanpa key)",
+  "settings.ret5v": "Maksimal 7 hari",
+  "settings.ret6": "API key-mu",
+  "settings.ret6v":
+    "Cache server terenkripsi selama sesi login-mu; dilupakan saat kamu keluar atau setelah 12 jam tidak aktif. Tidak pernah di database atau log.",
+  "settings.ret7": "Deck yang dihapus",
+  "settings.ret7v":
+    "Langsung tidak dapat diakses; penyimpanan dibersihkan dalam 24 jam; cadangan kedaluwarsa dalam 30 hari",
+  "settings.dataSelfHost":
+    "Menjalankan instance sendiri? Pemilik instance self-host mengendalikan penyimpanan dan cadangannya. Panduan self-host menjelaskan perbedaannya.",
+  "settings.dataNoChat":
+    "Kami tidak menyimpan percakapan AI. AzSlides menyimpan isi deck terstruktur dan data minimum untuk menjalankan pekerjaan serta ledger jatah gratis.",
+
+  "provider.savedCount": "tersimpan",
+  "provider.pickOne":
+    "Pilih satu provider untuk pekerjaan AI. Key-mu hanya dikirim ke provider yang kamu pilih.",
+  "provider.statusSaved": "Tersimpan",
+  "provider.statusTesting": "Menguji",
+  "provider.statusForgotten": "Dilupakan",
+  "provider.statusAttention": "Perlu dicek",
+  "provider.connect": "Hubungkan ",
+  "provider.whereKey": "Di mana key-ku?",
+  "provider.expiredTitle": "Key-mu sudah dilupakan.",
+  "provider.expiredBody":
+    "Key dilupakan saat kamu keluar, setelah 12 jam tidak aktif, atau saat kamu menekan “Lupakan key sekarang”. Masukkan lagi untuk terus memakai AI — kami tidak pernah memakai key platform berbayar sebagai cadangan.",
+  "provider.baseUrlHint":
+    "Endpoint kompatibel OpenAI dari layanan yang kamu pakai. Kami tidak memeriksa siapa yang menjalankannya.",
+  "provider.modelName": "Nama model",
+  "provider.modelNamePlaceholder": "mis. nama-model-ku",
+  "provider.modelHint":
+    "Kami hanya menawarkan model yang sudah diuji untuk output terstruktur dalam English dan Bahasa Indonesia.",
+  "provider.modelOption": "Model teks teruji (nama dikonfirmasi saat rilis)",
+  "provider.keyPlaceholder": "Tempel API key {provider}-mu",
+  "provider.showKey": "Tampilkan key",
+  "provider.keyHint":
+    "Tersamar saat diketik. Dikirim lewat HTTPS dan hanya dipakai untuk {provider}.",
+  "provider.ack":
+    "Aku paham biaya AI ditagihkan oleh {provider} ke akunku, dan kebijakan data mereka berlaku untuk yang dikirim.",
+  "provider.testActivate": "Uji & aktifkan untuk sesi login ini",
+  "provider.officialPricing": "Harga resmi",
+  "provider.testNote":
+    "Pengujian mengirim satu permintaan kecil ke {provider} untuk mengecek key dan model.",
+  "provider.activeTitle": "Key aktif selama sesi login ini",
+  "provider.activeBody": "Disimpan di cache server terenkripsi selama sesi login-mu.",
+  "provider.lifeMonitor":
+    "Tetap aktif selama kamu login di browser ini — termasuk sesi edit yang panjang.",
+  "provider.lifeSignout": "Dilupakan saat kamu keluar.",
+  "provider.lifeIdle": "Dilupakan setelah 12 jam tidak aktif.",
+  "provider.maskNote": "Kami tidak pernah menampilkan key-mu lagi — bahkan sebagian.",
+  "provider.replace": "Ganti key",
+  "provider.forgetSub": "Key langsung dihapus dari cache server.",
+  "provider.keepKey": "Simpan key",
+  "provider.forgetKey": "Lupakan key",
+  "provider.forgetWarn":
+    "Pekerjaan AI yang berjalan dengan key ini akan gagal. Deck-mu tetap seperti semula.",
+  "provider.needKey": "Masukkan API key dulu.",
+  "provider.needAck": "Konfirmasi catatan biaya dulu.",
+  "provider.activatedToast": "Key aktif selama sesi login ini.",
+  "provider.forgotToast": "Key dilupakan.",
+  "provider.flowTitle": "Apa yang terjadi pada key-mu",
+  "provider.flow1": "Dikirim lewat HTTPS ke backend AzSlides.",
+  "provider.flow2":
+    "Disimpan di cache server terenkripsi selama sesi login-mu, agar pekerjaan bisa berjalan.",
+  "provider.flow3":
+    "Hanya dipakai untuk penyedia pilihanmu. Key satu penyedia tidak pernah dikirim ke penyedia lain.",
+  "provider.flow4":
+    "Dilupakan saat kamu keluar, setelah 12 jam tidak aktif, saat pekerjaan dibatalkan, atau saat kamu menekan “Lupakan key sekarang”.",
+  "provider.neverStored": "Tidak pernah disimpan di:",
+  "provider.chipDatabase": "database",
+  "provider.chipLocal": "localStorage",
+  "provider.chipLogs": "log",
+  "provider.chipAnalytics": "analytics",
+  "provider.chipDecks": "deck",
+  "provider.chipExports": "ekspor",
+  "provider.chipErrors": "laporan error",
+  "provider.neverNote":
+    "Penyedia menerima apa yang dikirim untuk tiap pekerjaan. Kami tidak bisa menjanjikan apa yang mereka simpan — kebijakan mereka berlaku.",
+  "provider.eRejectedT": "Key ditolak.",
+  "provider.eRejectedB":
+    "OpenAI tidak menerima key ini. Pastikan tersalin utuh, atau buat key baru.",
+  "provider.eBillingT": "Masalah billing atau kuota.",
+  "provider.eBillingB":
+    "Akun penyedia perlu billing aktif atau kuotanya habis. AzSlides tidak menagih apa pun.",
+  "provider.eModelT": "Model tidak tersedia.",
+  "provider.eModelB": "Model yang sudah diuji sedang tidak tersedia untuk key ini.",
+  "provider.eRateT": "Terkena rate limit.",
+  "provider.eRateB":
+    "Terlalu banyak permintaan dalam waktu singkat. Tunggu sebentar, lalu coba lagi.",
+  "provider.eTimeoutT": "Waktu habis.",
+  "provider.eTimeoutB":
+    "Penyedia tidak merespons tepat waktu. Mencoba lagi melanjutkan pekerjaan yang sama.",
+  "provider.eInvalidT": "Hasil tidak valid.",
+  "provider.eInvalidB": "Respons tidak sesuai struktur slide setelah satu upaya perbaikan.",
+
+  "usage.freeTitle": "Presentasi AI gratis",
+  "usage.left": "tersisa",
+  "usage.availableShort": "Tersedia",
+  "usage.availableNote": "Terbuka saat akunmu dibuat dengan Google",
+  "usage.reservedShort": "Direservasi",
+  "usage.decksTitle": "Deck",
+  "usage.decksLimitNote": "Batas dicek sebelum kamu membuat atau menduplikasi deck.",
+  "usage.storageTitle": "Penyimpanan",
+  "usage.usesAiTitle": "Memakai AI (key-mu setelah yang gratis)",
+  "usage.usesAi1": "Membuat deck baru: kerangka + slide",
+  "usage.usesAi2": "Generate ulang seluruh deck",
+  "usage.usesAi3": "Kerangka baru dengan AI",
+  "usage.usesAi4": "Revisi satu slide: ringkas, perjelas, instruksi",
+  "usage.alwaysFreeTitle": "Selalu gratis, tanpa AI",
+  "usage.free1": "Edit kerangka dan slide secara manual",
+  "usage.free2": "Ganti template, susun ulang, catatan pembicara",
+  "usage.free3": "Presentasi dan ekspor PPTX — dan mengulanginya",
+  "usage.free4": "Generate yang gagal atau dibatalkan",
+  "usage.hostedNote":
+    "Aplikasi hosted juga menerapkan rate limit per akun dan anggaran harian untuk presentasi gratis. Saat anggaran habis, percobaan gratis dijeda hari itu — key sendiri tetap berfungsi.",
 };
 
 export const STRINGS: Record<Lang, Record<StringKey, string>> = { en, id };

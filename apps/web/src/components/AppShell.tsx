@@ -148,6 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!user) return <>{children}</>;
 
+  const ownsTopbar = pathname.startsWith("/dashboard") || pathname.startsWith("/settings");
   const tab = new URLSearchParams(search).get("tab");
   const act = pathname.startsWith("/dashboard")
     ? "decks"
@@ -248,15 +249,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <div className="main">
-        <div className="topbar mbar">
-          <Link className="brand" to="/" aria-label="AzSlides">
-            <Wordmark />
-          </Link>
-          <div className="tb-r">
-            <LangSwitch />
-            <ThemeToggle showLabel={false} />
+        {ownsTopbar ? null : (
+          <div className="topbar mbar">
+            <Link className="brand" to="/" aria-label="AzSlides">
+              <Wordmark />
+            </Link>
+            <div className="tb-r">
+              <LangSwitch />
+              <ThemeToggle showLabel={false} />
+            </div>
           </div>
-        </div>
+        )}
         {children}
       </div>
       <nav className="mnav" aria-label="AzSlides">

@@ -33,8 +33,7 @@ const clone = (d: DeckDocument, patch: Partial<DeckDocument>): DeckDocument =>
 
 const overflowDeck = clone(SAMPLE_DECK_ID, { template: "technical" });
 const overflowSlide = overflowDeck.slides[5];
-if (!overflowSlide || overflowSlide.ly !== "bullets")
-  throw new Error("fixture slide 6 must be bullets");
+if (overflowSlide?.ly !== "bullets") throw new Error("fixture slide 6 must be bullets");
 overflowDeck.slides[5] = {
   ...overflowSlide,
   items: [

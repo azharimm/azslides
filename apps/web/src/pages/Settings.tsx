@@ -1,42 +1,71 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { apiDeleteAccount, apiLogoutAll, apiPatchSettings } from "../api.ts";
+import { apiDeleteAccount, apiLogout, apiLogoutAll } from "../api.ts";
+import { AppTopbar } from "../components/AppTopbar.tsx";
+import { Icon, type IconName } from "../components/Icon.tsx";
+import { Modal } from "../components/Modal.tsx";
 import { ProviderSettings } from "../components/ProviderSettings.tsx";
 import { UsagePanel } from "../components/UsagePanel.tsx";
-import { type Lang, t } from "../i18n.ts";
+import { type Lang, type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
+type Tab = "provider" | "usage" | "account" | "privacy";
+
+const TABS: { id: Tab; icon: IconName; key: StringKey }[] = [
+  { id: "provider", icon: "key-round", key: "shell.provider" },
+  { id: "usage", icon: "gauge", key: "shell.usage" },
+  { id: "account", icon: "user", key: "settings.account" },
+  { id: "privacy", icon: "shield-check", key: "settings.privacyTab" },
+];
+
+const RETENTION: { label: StringKey; value: StringKey }[] = [
+  { label: "settings.ret1", value: "settings.ret1v" },
+  { label: "settings.ret2", value: "settings.ret2v" },
+  { label: "settings.ret3", value: "settings.ret3v" },
+  { label: "settings.ret4", value: "settings.ret4v" },
+  { label: "settings.ret5", value: "settings.ret5v" },
+  { label: "settings.ret6", value: "settings.ret6v" },
+  { label: "settings.ret7", value: "settings.ret7v" },
+];
+
 export function SettingsPage() {
-  const { lang, deckLang, setLang, setDeckLang, user, setUser } = useSession();
+  const { lang, setLang, user, setUser } = useSession();
   const navigate = useNavigate();
   const tabParam = new URLSearchParams(window.location.search).get("tab");
-  const initialTab =
-    tabParam === "privacy" || tabParam === "provider" || tabParam === "usage"
+  const initialTab: Tab =
+    tabParam === "provider" || tabParam === "usage" || tabParam === "privacy"
       ? tabParam
       : "account";
-  const [tab, setTab] = useState<"account" | "privacy" | "provider" | "usage">(initialTab);
-  const [saved, setSaved] = useState(false);
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const confirmWord = lang === "id" ? "HAPUS" : "DELETE";
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-14">
-        <p className="card p-6">
+      <div className="content">
+        <p className="card pad">
           {t(lang, "settings.signInPrompt")}{" "}
-          <Link to="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
+          <a href="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
             {t(lang, "nav.signIn")} →
-          </Link>
+          </a>
         </p>
       </div>
     );
   }
 
-  const save = async () => {
-    const { user: updated } = await apiPatchSettings({ uiLang: lang, deckLang });
-    setUser(updated);
-    setSaved(true);
+  const selectTab = (value: Tab) => {
+    setTab(value);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", value);
+    window.history.replaceState(null, "", url);
+  };
+
+  const signOut = async () => {
+    await apiLogout().catch(() => {});
+    setUser(null);
+    await navigate({ to: "/" });
   };
 
   const signOutEverywhere = async () => {
@@ -56,133 +85,187 @@ export function SettingsPage() {
     }
   };
 
-  const tabBtn = (value: "account" | "privacy" | "provider" | "usage", label: string) => (
-    <button
-      type="button"
-      onClick={() => setTab(value)}
-      aria-pressed={tab === value}
-      className="rounded-lg px-4 py-2 font-bold"
-      style={{
-        background: tab === value ? "var(--accent-soft)" : "transparent",
-        color: tab === value ? "var(--accent-ink)" : "var(--ink-soft)",
-      }}
-    >
+  const langBtn = (value: Lang, current: Lang, onPick: (l: Lang) => void, label: string) => (
+    <button type="button" className={current === value ? "on" : ""} onClick={() => onPick(value)}>
       {label}
     </button>
   );
 
-  const langSelect = (value: Lang, onChange: (l: Lang) => void, label: string) => (
-    <label className="block">
-      <span className="text-sm font-bold">{label}</span>
-      <select
-        className="field mt-1 w-full"
-        value={value}
-        onChange={(e) => onChange(e.target.value as Lang)}
-      >
-        <option value="en">English</option>
-        <option value="id">Bahasa Indonesia</option>
-      </select>
-    </label>
+  const accountPane = (
+    <>
+      <section className="card acc">
+        <div className="arow">
+          <div className="k">
+            {t(lang, "settings.googleAccount")}
+            <small>{t(lang, "settings.acctSub")}</small>
+          </div>
+          <div className="gacc">
+            <img src="/brand/providers/google-g.svg" alt="" width={18} height={18} />
+            <span>{user.email}</span>
+          </div>
+          <span className="tiny muted">{t(lang, "settings.managedGoogle")}</span>
+        </div>
+
+        <div className="arow">
+          <div className="k">
+            {t(lang, "lang.ui")}
+            <small>{t(lang, "settings.langSub")}</small>
+          </div>
+          <div>
+            <div className="seg" id="uiL">
+              {langBtn("en", lang, setLang, "English")}
+              {langBtn("id", lang, setLang, "Bahasa Indonesia")}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>
+              {t(lang, "settings.langNote")}
+            </div>
+          </div>
+          <span />
+        </div>
+
+        <div className="arow">
+          <div className="k">
+            {t(lang, "settings.sessions")}
+            <small>{t(lang, "settings.sessionsSub")}</small>
+          </div>
+          <div className="small muted">{t(lang, "settings.thisDevice")}</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="btn sm" onClick={() => void signOut()}>
+              <Icon name="log-out" size="sm" />
+              {t(lang, "nav.signOut")}
+            </button>
+            <button type="button" className="btn sm ghost" onClick={() => void signOutEverywhere()}>
+              {t(lang, "settings.signOutEverywhere")}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="card acc danger-z">
+        <div className="arow">
+          <div className="k" style={{ color: "var(--danger)" }}>
+            {t(lang, "settings.deleteTitle")}
+            <small>{t(lang, "settings.deleteAccountSub")}</small>
+          </div>
+          <div className="small muted">{t(lang, "settings.deleteAccountBody")}</div>
+          <button type="button" className="btn sm danger" onClick={() => setDeleteOpen(true)}>
+            <Icon name="trash-2" size="sm" />
+            {t(lang, "settings.deleteButton")}
+          </button>
+        </div>
+      </section>
+    </>
+  );
+
+  const dataPane = (
+    <>
+      <section className="card" style={{ overflow: "hidden" }}>
+        <table className="rtab">
+          <thead>
+            <tr>
+              <th>{t(lang, "settings.what")}</th>
+              <th>{t(lang, "settings.howLong")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {RETENTION.map((r) => (
+              <tr key={r.label}>
+                <td>{t(lang, r.label)}</td>
+                <td>{t(lang, r.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <div className="note">
+        <Icon name="server" />
+        <div>{t(lang, "settings.dataSelfHost")}</div>
+      </div>
+      <div className="note info">
+        <Icon name="scan-text" />
+        <div>{t(lang, "settings.dataNoChat")}</div>
+      </div>
+    </>
   );
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12">
-      <h1 className="text-3xl font-extrabold">{t(lang, "nav.settings")}</h1>
-      <div className="mt-5 flex flex-wrap gap-2">
-        {tabBtn("account", t(lang, "settings.account"))}
-        {tabBtn("provider", t(lang, "provider.title"))}
-        {tabBtn("usage", t(lang, "usage.title"))}
-        {tabBtn("privacy", t(lang, "settings.privacy"))}
+    <>
+      <AppTopbar titleKey="nav.settings" />
+      <div className="content">
+        <nav className="tabs" aria-label={t(lang, "settings.sections")}>
+          {TABS.map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              className={`tab${tab === tb.id ? " on" : ""}`}
+              aria-current={tab === tb.id ? "page" : undefined}
+              onClick={() => selectTab(tb.id)}
+            >
+              <Icon name={tb.icon} />
+              {t(lang, tb.key)}
+            </button>
+          ))}
+        </nav>
+        <div className="pane">
+          {tab === "provider" ? (
+            <ProviderSettings />
+          ) : tab === "usage" ? (
+            <UsagePanel />
+          ) : tab === "account" ? (
+            accountPane
+          ) : (
+            dataPane
+          )}
+        </div>
       </div>
 
-      {tab === "provider" ? (
-        <div className="mt-5">
-          <ProviderSettings />
-        </div>
-      ) : tab === "usage" ? (
-        <div className="mt-5">
-          <UsagePanel />
-        </div>
-      ) : tab === "account" ? (
-        <div className="mt-5 grid gap-5">
-          <section className="card p-6">
-            <h2 className="font-extrabold">{t(lang, "settings.googleAccount")}</h2>
-            <p className="mt-1" style={{ color: "var(--ink-soft)" }}>
-              {user.name ? `${user.name} · ` : ""}
-              {user.email} ·{" "}
-              <span className="font-bold" style={{ color: "var(--accent-ink)" }}>
-                {user.googleSub ? t(lang, "settings.connected") : t(lang, "settings.devAccount")}
-              </span>
-            </p>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              {langSelect(lang, setLang, t(lang, "lang.ui"))}
-              {langSelect(deckLang, setDeckLang, t(lang, "lang.deck"))}
-            </div>
-            <p className="mt-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "settings.languageHelp")}
-            </p>
-            <div className="mt-4 flex items-center gap-3">
-              <button type="button" className="btn-primary" onClick={() => void save()}>
-                {t(lang, "settings.save")}
-              </button>
-              {saved ? (
-                <span className="text-sm font-semibold" style={{ color: "var(--accent-ink)" }}>
-                  {t(lang, "settings.saved")}
-                </span>
-              ) : null}
-            </div>
-          </section>
-
-          <section className="card p-6">
-            <h2 className="font-extrabold">{t(lang, "settings.signOutEverywhere")}</h2>
-            <p className="mt-1" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "settings.signOutEverywhereBody")}
-            </p>
-            <button
-              type="button"
-              className="btn-danger mt-4"
-              onClick={() => void signOutEverywhere()}
-            >
-              {t(lang, "settings.signOutEverywhere")}
-            </button>
-          </section>
-        </div>
-      ) : (
-        <div className="mt-5 grid gap-5">
-          <section className="card p-6">
-            <h2 className="font-extrabold">{t(lang, "settings.retentionTitle")}</h2>
-            <p className="mt-1" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "settings.retentionBody")}
-            </p>
-          </section>
-          <section className="card p-6" style={{ borderColor: "var(--danger)" }}>
-            <h2 className="font-extrabold" style={{ color: "var(--danger)" }}>
-              {t(lang, "settings.deleteTitle")}
-            </h2>
-            <p className="mt-1" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "settings.deleteBody", { word: confirmWord })}{" "}
-              {t(lang, "settings.deleteWarning")}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <input
-                className="field font-mono2"
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder={t(lang, "settings.deletePlaceholder", { word: confirmWord })}
-                aria-label={t(lang, "settings.deletePlaceholder", { word: confirmWord })}
-              />
+      {deleteOpen ? (
+        <Modal
+          onClose={() => {
+            setDeleteOpen(false);
+            setConfirmText("");
+          }}
+          icon="trash-2"
+          iconClass="err"
+          title={t(lang, "settings.deleteTitle")}
+          footer={
+            <>
               <button
                 type="button"
-                className="btn-danger"
+                className="btn"
+                onClick={() => {
+                  setDeleteOpen(false);
+                  setConfirmText("");
+                }}
+              >
+                {t(lang, "settings.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn danger"
                 disabled={confirmText !== confirmWord || deleteBusy}
                 onClick={() => void doDelete()}
               >
+                <Icon name="trash-2" size="sm" />
                 {t(lang, "settings.deleteButton")}
               </button>
-            </div>
-          </section>
-        </div>
-      )}
-    </div>
+            </>
+          }
+        >
+          <p className="small">{t(lang, "settings.deleteModalBody")}</p>
+          <div className="fld">
+            <label className="label" htmlFor="cf">
+              {t(lang, "settings.deletePlaceholder", { word: confirmWord })}
+            </label>
+            <input
+              id="cf"
+              className="field mono"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+            />
+          </div>
+        </Modal>
+      ) : null}
+    </>
   );
 }

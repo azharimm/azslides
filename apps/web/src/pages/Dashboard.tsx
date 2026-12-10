@@ -1,16 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import {
-  AlertTriangle,
-  Copy,
-  Download,
-  Ellipsis,
-  KeyRound,
-  Pencil,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type AiKeyStatus,
@@ -24,20 +12,23 @@ import {
   type DeckInfo,
   type DeckQuota,
 } from "../api.ts";
+import { AppTopbar } from "../components/AppTopbar.tsx";
+import { Icon } from "../components/Icon.tsx";
+import { Modal } from "../components/Modal.tsx";
 import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
 import { TEMPLATE_NAMES } from "../examples.ts";
-import { t } from "../i18n.ts";
+import { type Lang, t } from "../i18n.ts";
 import { downloadDeckPptx } from "../pptx-download.ts";
 import { useSession } from "../session.tsx";
 
-type Modal = { kind: "rename" | "duplicate" | "delete"; deck: DeckInfo } | null;
+type ModalState = { kind: "rename" | "duplicate" | "delete"; deck: DeckInfo } | null;
 
 function coverSlide(deck: DeckInfo): PreviewSlide {
   if (deck.content?.slides[0]) return deck.content.slides[0];
   return { ly: "cover", t: deck.title, sub: deck.outline?.slides[0]?.purpose };
 }
 
-function ago(lang: string, iso: string): string {
+function ago(lang: Lang, iso: string): string {
   const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
   if (mins < 1) return lang === "id" ? "baru saja" : "just now";
   if (mins < 60) return lang === "id" ? `${mins} mnt lalu` : `${mins}m ago`;
@@ -48,8 +39,11 @@ function ago(lang: string, iso: string): string {
   return new Date(iso).toLocaleDateString(lang === "id" ? "id-ID" : "en-US");
 }
 
-function mib(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",");
+function mib(bytes: number, lang: Lang): string {
+  return (bytes / (1024 * 1024)).toLocaleString(lang === "id" ? "id-ID" : "en-US", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 export function DashboardPage() {
@@ -62,7 +56,7 @@ export function DashboardPage() {
   const [sort, setSort] = useState<"recent" | "az">("recent");
   const [query, setQuery] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [modal, setModal] = useState<Modal>(null);
+  const [modal, setModal] = useState<ModalState>(null);
   const [renameValue, setRenameValue] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -94,6 +88,15 @@ export function DashboardPage() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element).closest("[data-menu-wrap]")) setMenuFor(null);
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [menuFor]);
+
   const visible = useMemo(() => {
     if (!decks) return [];
     const q = query.trim().toLowerCase();
@@ -105,26 +108,28 @@ export function DashboardPage() {
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12">
-        <h1 className="text-3xl font-extrabold">{t(lang, "dashboard.title")}</h1>
-        <p className="card mt-6 max-w-xl p-5">
+      <div className="content">
+        <p className="card pad">
           {t(lang, "settings.signInPrompt")}{" "}
-          <Link to="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
+          <a href="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
             {t(lang, "nav.signIn")} →
-          </Link>
+          </a>
         </p>
       </div>
     );
   }
 
   const deckCount = quota?.count ?? decks?.length ?? 0;
-  const storageMiB = quota ? quota.bytes / (1024 * 1024) : 0;
+  const storageBytes = quota?.bytes ?? 0;
+  const deckPct = Math.min(100, (deckCount / 20) * 100);
+  const storageMiB = storageBytes / (1024 * 1024);
   const atLimit = deckCount >= 20;
   const hasFailedDraft =
     decks?.some((d) => d.status === "draft_outline" && d.latestJob?.status === "failed") ?? false;
   const creditUsed = usage?.creditStatus === "used" && aiKey?.active !== true;
   const dailyPaused =
     usage !== null && usage.dailySpent >= usage.dailyCap && usage.creditStatus === "available";
+  const empty = decks !== null && decks.length === 0;
 
   const doRename = async () => {
     if (modal?.kind !== "rename") return;
@@ -135,7 +140,7 @@ export function DashboardPage() {
       });
       setDecks((ds) => (ds ?? []).map((d) => (d.id === deck.id ? deck : d)));
       setModal(null);
-      setToast(t(lang, "dashboard.renameTitle"));
+      setToast(t(lang, "dashboard.renamedToast"));
     } catch {
       setLoadFailed(true);
     } finally {
@@ -151,7 +156,7 @@ export function DashboardPage() {
       setDecks((ds) => [deck, ...(ds ?? [])]);
       setQuota((q) => (q ? { ...q, count: q.count + 1, bytes: q.bytes + deck.sizeBytes } : q));
       setModal(null);
-      setToast(t(lang, "dashboard.afterCopy"));
+      setToast(t(lang, "dashboard.copiedToast"));
     } catch {
       setLoadFailed(true);
     } finally {
@@ -167,6 +172,7 @@ export function DashboardPage() {
       setDecks((ds) => (ds ?? []).filter((d) => d.id !== modal.deck.id));
       setQuota((q) => (q ? { ...q, count: Math.max(0, q.count - 1) } : q));
       setModal(null);
+      setToast(t(lang, "dashboard.deletedToast"));
     } catch {
       setLoadFailed(true);
     } finally {
@@ -187,26 +193,106 @@ export function DashboardPage() {
     }
   };
 
-  const openMenu = (deck: DeckInfo) => {
-    setRenameValue(deck.title);
-    setMenuFor((cur) => (cur === deck.id ? null : deck.id));
-  };
-
   const deckHref = (deck: DeckInfo) =>
     deck.status === "ready" ? `/deck/${deck.id}` : `/new?deck=${deck.id}`;
 
+  const banners = (
+    <>
+      {creditUsed ? (
+        <div className="note accent banner">
+          <Icon name="key-round" />
+          <div>
+            <b>{t(lang, "dashboard.creditUsedTitle")}</b> {t(lang, "dashboard.creditUsedBody")}
+            <div className="acts">
+              <Link className="btn sm primary" to="/settings" search={{ tab: "provider" }}>
+                <Icon name="key-round" size="sm" />
+                {t(lang, "shell.useOwnKey")}
+              </Link>
+              <Link className="btn sm" to="/settings" search={{ tab: "usage" }}>
+                {t(lang, "dashboard.whatCounts")}
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {dailyPaused ? (
+        <div className="note warn banner">
+          <Icon name="clock" />
+          <div>
+            <b>{t(lang, "dashboard.pausedTitle")}</b> {t(lang, "dashboard.pausedBody")}
+            <div className="acts">
+              <Link className="btn sm" to="/settings" search={{ tab: "provider" }}>
+                {t(lang, "shell.useOwnKey")}
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {atLimit ? (
+        <div className="note warn banner">
+          <Icon name="triangle-alert" />
+          <div>
+            <b>{t(lang, "dashboard.limitBanner")}</b> {t(lang, "dashboard.limitBody")}
+          </div>
+        </div>
+      ) : null}
+      {hasFailedDraft ? (
+        <div className="note err banner">
+          <Icon name="circle-alert" />
+          <div>
+            <b>{t(lang, "dashboard.failedBanner")}</b> {t(lang, "dashboard.failedBody")}
+          </div>
+        </div>
+      ) : null}
+      {loadFailed ? (
+        <div className="note err banner" role="alert">
+          <Icon name="circle-alert" />
+          <div>
+            {t(lang, "dashboard.loadFailed")}{" "}
+            <button type="button" className="font-bold underline" onClick={() => void reload()}>
+              {t(lang, "common.retry")}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+
+  const usageCard = (
+    <div className="usage card">
+      <div className="u-i">
+        <div className="u-t">
+          {t(lang, "dashboard.decksUsage")}
+          <span>{deckCount} / 20</span>
+        </div>
+        <div className={`bar${deckPct >= 90 ? " warn" : ""}`}>
+          <i style={{ "--p": `${deckPct}%` } as React.CSSProperties} />
+        </div>
+      </div>
+      <div className="u-i">
+        <div className="u-t">
+          {t(lang, "dashboard.storage")}
+          <span>{mib(storageBytes, lang)} / 100 MiB</span>
+        </div>
+        <div className={`bar${storageMiB >= 90 ? " warn" : ""}`}>
+          <i style={{ "--p": `${Math.min(100, storageMiB)}%` } as React.CSSProperties} />
+        </div>
+      </div>
+      <Link className="btn sm ghost" to="/settings" search={{ tab: "usage" }}>
+        {t(lang, "dashboard.usageLimits")}
+        <Icon name="arrow-right" size="sm" />
+      </Link>
+    </div>
+  );
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-3xl font-extrabold">{t(lang, "dashboard.title")}</h1>
-        <label className="relative ml-auto hidden sm:block">
-          <Search
-            size={16}
-            className="absolute left-3 top-1/2 -translate-y-1/2"
-            style={{ color: "var(--ink-soft)" }}
-          />
+    <>
+      <AppTopbar titleKey="dashboard.title">
+        <label className="search hide-sm">
+          <Icon name="search" />
           <input
-            className="field !pl-9"
+            className="field input"
+            type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t(lang, "dashboard.search")}
@@ -215,216 +301,152 @@ export function DashboardPage() {
         </label>
         <Link
           to="/new"
-          className="btn-primary"
+          className="btn primary"
           aria-disabled={atLimit}
           style={atLimit ? { opacity: 0.5, pointerEvents: "none" } : undefined}
         >
-          <Plus size={17} /> {t(lang, "dashboard.create")}
+          <Icon name="plus" />
+          <span className="hide-sm">{t(lang, "dashboard.create")}</span>
         </Link>
-      </div>
+      </AppTopbar>
 
-      <div className="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
-        <div>
-          <div className="text-sm font-bold">
-            {t(lang, "dashboard.decksUsage")}{" "}
-            <span className="float-right font-mono2">{deckCount} / 20</span>
-          </div>
-          <div
-            className={`bar mt-2 ${deckCount >= 18 ? "warn" : ""}`}
-            role="progressbar"
-            aria-valuenow={deckCount}
-            aria-valuemax={20}
-          >
-            <i
-              style={{ "--p": `${Math.min(100, (deckCount / 20) * 100)}%` } as React.CSSProperties}
-            />
-          </div>
-        </div>
-        <div>
-          <div className="text-sm font-bold">
-            {t(lang, "dashboard.storage")}{" "}
-            <span className="float-right font-mono2">
-              {lang === "id" ? mib(quota?.bytes ?? 0) : storageMiB.toFixed(1)} / 100 MiB
-            </span>
-          </div>
-          <div
-            className={`bar mt-2 ${storageMiB >= 90 ? "warn" : ""}`}
-            role="progressbar"
-            aria-valuenow={Math.round(storageMiB)}
-            aria-valuemax={100}
-          >
-            <i style={{ "--p": `${Math.min(100, storageMiB)}%` } as React.CSSProperties} />
-          </div>
-        </div>
-      </div>
-      <Link to="/settings" className="btn-ghost mt-4 !py-2 text-sm">
-        {t(lang, "dashboard.usageLimits")} →
-      </Link>
+      <div className="content">
+        <div id="banner">{banners}</div>
 
-      {creditUsed ? (
-        <div className="note mt-6">
-          <KeyRound size={18} className="flex-none" />
-          <div>
-            <b>{t(lang, "dashboard.creditUsedTitle")}</b> {t(lang, "dashboard.creditUsedBody")}
-            <div className="mt-3">
-              <a href="/settings?tab=provider" className="btn-primary !py-2 text-sm">
-                <KeyRound size={15} /> {t(lang, "new.byokTitle")}
-              </a>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      {dailyPaused ? (
-        <p className="note warn mt-6">
-          <AlertTriangle size={18} className="flex-none" />
-          <span>{t(lang, "dashboard.pausedBody")}</span>
-        </p>
-      ) : null}
-      {atLimit ? (
-        <p className="note warn mt-6">
-          <AlertTriangle size={18} className="flex-none" />
-          <span>
-            <b>{t(lang, "dashboard.limitBanner")}</b> {t(lang, "dashboard.limitBody")}
-          </span>
-        </p>
-      ) : null}
-      {hasFailedDraft ? (
-        <p className="note err mt-6">
-          <AlertTriangle size={18} className="flex-none" />
-          <span>
-            <b>{t(lang, "dashboard.failedBanner")}</b> {t(lang, "dashboard.failedBody")}
-          </span>
-        </p>
-      ) : null}
-
-      {loadFailed ? (
-        <p className="note err mt-6" role="alert">
-          {t(lang, "dashboard.loadFailed")}{" "}
-          <button type="button" className="font-bold underline" onClick={() => void reload()}>
-            {t(lang, "common.retry")}
-          </button>
-        </p>
-      ) : null}
-
-      {decks === null && !loadFailed ? (
-        <p className="mt-10" style={{ color: "var(--ink-soft)" }}>
-          {t(lang, "dashboard.loading")}
-        </p>
-      ) : decks !== null && decks.length === 0 ? (
-        <section className="card mt-10 grid items-center gap-6 p-8 lg:grid-cols-2">
-          <div>
-            <span className="badge spark">
-              <Sparkles size={13} />
-              {usage?.creditStatus === "used" ? t(lang, "usage.used") : t(lang, "new.freeTitle")}
-            </span>
-            <h2 className="mt-4 text-2xl font-extrabold">{t(lang, "dashboard.createFirst")}</h2>
-            <p className="mt-2" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "dashboard.emptyBody")}
-            </p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <Link to="/new" className="btn-primary">
-                <Sparkles size={17} /> {t(lang, "dashboard.create")}
-              </Link>
-              <Link to="/templates" className="btn-ghost">
-                {t(lang, "landing.ctaTemplates")}
-              </Link>
-            </div>
-            <p className="mt-4 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "dashboard.limitsLine")}
-            </p>
-          </div>
-          <div className="grid gap-3" aria-hidden="true">
-            <SlidePreview
-              slide={{ ly: "cover", t: "Git Branching, Gently", sub: "" }}
-              theme="lesson"
-              n={1}
-              total={6}
-            />
-            <SlidePreview
-              slide={{ ly: "cover", t: "Web Authentication Basics", sub: "" }}
-              theme="technical"
-              n={1}
-              total={8}
-            />
-          </div>
-        </section>
-      ) : (
-        <>
-          <div className="mt-10 flex flex-wrap items-center gap-3">
-            <h2 className="text-lg font-extrabold">
-              {t(lang, "dashboard.allDecks")} · {visible.length}
-            </h2>
-            <div className="seg ml-auto">
-              <button
-                type="button"
-                aria-pressed={sort === "recent"}
-                className={sort === "recent" ? "on" : ""}
-                onClick={() => setSort("recent")}
+        {decks === null && !loadFailed ? (
+          <p style={{ color: "var(--ink-soft)" }}>{t(lang, "dashboard.loading")}</p>
+        ) : empty ? (
+          <section className="empty">
+            <div>
+              <span className={`badge${usage?.creditStatus === "available" ? " spark" : ""}`}>
+                <Icon name="sparkles" size="sm" />
+                {usage?.creditStatus === "available"
+                  ? t(lang, "shell.creditAvailableTitle")
+                  : t(lang, "dashboard.freeUsed")}
+              </span>
+              <h2>{t(lang, "dashboard.createFirst")}</h2>
+              <p className="muted">{t(lang, "dashboard.emptyBody")}</p>
+              <div
+                className="cta"
+                style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}
               >
-                {t(lang, "dashboard.recent")}
-              </button>
-              <button
-                type="button"
-                aria-pressed={sort === "az"}
-                className={sort === "az" ? "on" : ""}
-                onClick={() => setSort("az")}
-              >
-                {t(lang, "dashboard.az")}
-              </button>
-            </div>
-          </div>
-
-          {visible.length === 0 ? (
-            <p className="mt-6" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "dashboard.noMatches")}
-            </p>
-          ) : (
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {visible.map((deck) => (
-                <DeckCard
-                  key={deck.id}
-                  deck={deck}
-                  lang={lang}
-                  href={deckHref(deck)}
-                  menuOpen={menuFor === deck.id}
-                  busy={busyId === deck.id}
-                  onMenu={() => openMenu(deck)}
-                  onRename={() => {
-                    setMenuFor(null);
-                    setRenameValue(deck.title);
-                    setModal({ kind: "rename", deck });
-                  }}
-                  onDuplicate={() => {
-                    setMenuFor(null);
-                    setModal({ kind: "duplicate", deck });
-                  }}
-                  onDelete={() => {
-                    setMenuFor(null);
-                    setModal({ kind: "delete", deck });
-                  }}
-                  onDownload={() => void doDownload(deck)}
-                />
-              ))}
-              {!atLimit ? (
-                <Link
-                  to="/new"
-                  className="card grid min-h-[220px] place-items-center p-6 text-center font-extrabold"
-                  style={{ color: "var(--accent-ink)" }}
-                >
-                  <span>
-                    <Plus size={30} className="mx-auto" />
-                    <span className="mt-2 block">{t(lang, "dashboard.create")}</span>
-                  </span>
+                <Link className="btn primary lg" to="/new">
+                  <Icon name="sparkles" />
+                  {t(lang, "dashboard.create")}
                 </Link>
-              ) : null}
+                <Link className="btn lg" to="/templates">
+                  {t(lang, "dashboard.seeExamples")}
+                </Link>
+              </div>
+              <p className="tiny muted" style={{ marginTop: 14 }}>
+                {t(lang, "dashboard.limitsLine")}
+              </p>
             </div>
-          )}
-        </>
-      )}
+            <div className="stack" aria-hidden="true">
+              <SlidePreview
+                frame
+                slide={{ ly: "cover", t: "Git Branching, Gently", sub: "" }}
+                theme="lesson"
+                n={1}
+                total={6}
+              />
+              <SlidePreview
+                frame
+                slide={{ ly: "cover", t: "Minimal Deck", sub: "" }}
+                theme="minimal"
+                n={1}
+                total={6}
+              />
+              <SlidePreview
+                frame
+                slide={{ ly: "cover", t: "Web Authentication Basics", sub: "" }}
+                theme="technical"
+                n={1}
+                total={8}
+              />
+            </div>
+          </section>
+        ) : (
+          <>
+            {usageCard}
+            <div className="dhead">
+              <h2>
+                {t(lang, "dashboard.allDecks")} · {visible.length}
+              </h2>
+              <div className="seg sm">
+                <button
+                  type="button"
+                  className={sort === "recent" ? "on" : ""}
+                  onClick={() => setSort("recent")}
+                >
+                  {t(lang, "dashboard.recent")}
+                </button>
+                <button
+                  type="button"
+                  className={sort === "az" ? "on" : ""}
+                  onClick={() => setSort("az")}
+                >
+                  {t(lang, "dashboard.az")}
+                </button>
+              </div>
+            </div>
 
-      <p className="mt-10 max-w-3xl text-sm" style={{ color: "var(--ink-soft)" }}>
-        {t(lang, "dashboard.privateNote")}
-      </p>
+            {visible.length === 0 ? (
+              <p className="muted" style={{ marginTop: 20 }}>
+                {t(lang, "dashboard.noMatches")}
+              </p>
+            ) : (
+              <div className="dgrid">
+                {visible.map((deck, i) => (
+                  <DeckCard
+                    key={deck.id}
+                    deck={deck}
+                    lang={lang}
+                    index={i}
+                    href={deckHref(deck)}
+                    menuOpen={menuFor === deck.id}
+                    busy={busyId === deck.id}
+                    onMenu={() => setMenuFor((cur) => (cur === deck.id ? null : deck.id))}
+                    onRename={() => {
+                      setMenuFor(null);
+                      setRenameValue(deck.title);
+                      setModal({ kind: "rename", deck });
+                    }}
+                    onDuplicate={() => {
+                      setMenuFor(null);
+                      setModal({ kind: "duplicate", deck });
+                    }}
+                    onDelete={() => {
+                      setMenuFor(null);
+                      setModal({ kind: "delete", deck });
+                    }}
+                    onDownload={() => void doDownload(deck)}
+                  />
+                ))}
+                {!atLimit ? (
+                  <Link
+                    className="dk new"
+                    to="/new"
+                    style={{ "--td": `${visible.length * 0.05}s` } as React.CSSProperties}
+                  >
+                    <span className="plus">
+                      <Icon name="plus" size="lg" />
+                    </span>
+                    {t(lang, "dashboard.create")}
+                  </Link>
+                ) : null}
+              </div>
+            )}
+          </>
+        )}
+
+        {empty ? usageCard : null}
+
+        <p className="ret tiny muted">
+          <Icon name="info" size="sm" />
+          {t(lang, "dashboard.privateNote")}
+        </p>
+      </div>
 
       {toast ? (
         <p
@@ -437,123 +459,136 @@ export function DashboardPage() {
       ) : null}
 
       {modal?.kind === "rename" ? (
-        <ModalShell onClose={() => setModal(null)}>
-          <h3 className="flex items-center gap-2 text-lg font-extrabold">
-            <Pencil size={18} /> {t(lang, "dashboard.renameTitle")}
-          </h3>
-          <p className="mt-1 text-sm" style={{ color: "var(--ink-soft)" }}>
-            {t(lang, "dashboard.renameBody")}
-          </p>
-          <label className="mt-4 block text-sm font-bold" htmlFor="rename-input">
-            {t(lang, "dashboard.deckName")}
-          </label>
-          <input
-            id="rename-input"
-            className="field mt-2 w-full"
-            value={renameValue}
-            onChange={(e) => setRenameValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void doRename();
-            }}
-          />
-          <div className="mt-5 flex justify-end gap-3">
-            <button type="button" className="btn-ghost" onClick={() => setModal(null)}>
-              {t(lang, "settings.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busyId !== null || !renameValue.trim()}
-              onClick={() => void doRename()}
-            >
-              {t(lang, "dashboard.saveName")}
-            </button>
+        <Modal
+          onClose={() => setModal(null)}
+          icon="pencil"
+          title={t(lang, "dashboard.renameTitle")}
+          subtitle={t(lang, "dashboard.renameBody")}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setModal(null)}>
+                {t(lang, "settings.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busyId !== null || !renameValue.trim()}
+                onClick={() => void doRename()}
+              >
+                {t(lang, "dashboard.saveName")}
+              </button>
+            </>
+          }
+        >
+          <div className="fld">
+            <label className="label" htmlFor="rn">
+              {t(lang, "dashboard.deckName")}
+            </label>
+            <input
+              id="rn"
+              className="field"
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void doRename();
+              }}
+            />
           </div>
-        </ModalShell>
+        </Modal>
       ) : null}
 
       {modal?.kind === "duplicate" ? (
-        <ModalShell onClose={() => setModal(null)}>
-          <h3 className="flex items-center gap-2 text-lg font-extrabold">
-            <Copy size={18} /> {t(lang, "dashboard.duplicateTitle")}
-          </h3>
-          <p className="mt-1 text-sm" style={{ color: "var(--ink-soft)" }}>
-            {modal.deck.title}
-          </p>
-          <p className="mt-3 text-sm" style={{ color: "var(--ink-soft)" }}>
-            {t(lang, "dashboard.duplicateBody")}
-          </p>
-          <p className="note warn mt-4">
-            {t(lang, "dashboard.afterCopy")}: {(quota?.count ?? 0) + 1} / 20
-          </p>
-          <div className="mt-5 flex justify-end gap-3">
-            <button type="button" className="btn-ghost" onClick={() => setModal(null)}>
-              {t(lang, "settings.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={busyId !== null || atLimit}
-              onClick={() => void doDuplicate()}
-            >
-              {t(lang, "dashboard.duplicate")}
-            </button>
-          </div>
-        </ModalShell>
+        <Modal
+          onClose={() => setModal(null)}
+          icon="copy"
+          title={t(lang, "dashboard.duplicateTitle")}
+          subtitle={modal.deck.title}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setModal(null)}>
+                {t(lang, "settings.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busyId !== null || atLimit}
+                onClick={() => void doDuplicate()}
+              >
+                <Icon name="copy" size="sm" />
+                {t(lang, "dashboard.duplicate")}
+              </button>
+            </>
+          }
+        >
+          {atLimit ? (
+            <div className="note warn">
+              <Icon name="triangle-alert" />
+              <div>{t(lang, "dashboard.dupFull")}</div>
+            </div>
+          ) : (
+            <div className="note">
+              <Icon name="info" />
+              <div>
+                {t(lang, "dashboard.duplicateBody")}
+                <br />
+                <span className="muted small">
+                  {t(lang, "dashboard.afterCopy")}: <b>{(quota?.count ?? 0) + 1} / 20</b>{" "}
+                  {t(lang, "dashboard.decksWord")}
+                </span>
+              </div>
+            </div>
+          )}
+        </Modal>
       ) : null}
 
       {modal?.kind === "delete" ? (
-        <ModalShell onClose={() => setModal(null)}>
-          <h3
-            className="flex items-center gap-2 text-lg font-extrabold"
-            style={{ color: "var(--danger)" }}
-          >
-            <Trash2 size={18} /> {t(lang, "dashboard.deleteTitle")}
-          </h3>
-          <p className="mt-2 text-sm">{t(lang, "dashboard.deleteBody")}</p>
-          <p className="mt-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-            {t(lang, "dashboard.deleteDetail")}
-          </p>
-          <div className="mt-5 flex justify-end gap-3">
-            <button type="button" className="btn-ghost" onClick={() => setModal(null)}>
-              {t(lang, "settings.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn-danger"
-              disabled={busyId !== null}
-              onClick={() => void doDelete()}
-            >
-              {t(lang, "dashboard.deleteDeck")}
-            </button>
-          </div>
-        </ModalShell>
+        <Modal
+          onClose={() => setModal(null)}
+          icon="trash-2"
+          iconClass="err"
+          title={t(lang, "dashboard.deleteTitle")}
+          subtitle={modal.deck.title}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setModal(null)}>
+                {t(lang, "settings.cancel")}
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={busyId !== null}
+                onClick={() => void doDelete()}
+              >
+                <Icon name="trash-2" size="sm" />
+                {t(lang, "dashboard.deleteDeck")}
+              </button>
+            </>
+          }
+        >
+          <ul className="dl">
+            <li>
+              <Icon name="lock" size="sm" />
+              {t(lang, "dashboard.del1")}
+            </li>
+            <li>
+              <Icon name="clock" size="sm" />
+              {t(lang, "dashboard.del2")}
+            </li>
+            <li>
+              <Icon name="sparkles" size="sm" />
+              {t(lang, "dashboard.del3")}
+            </li>
+          </ul>
+        </Modal>
       ) : null}
-    </div>
-  );
-}
-
-function ModalShell({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div
-      className="modalwrap"
-      role="dialog"
-      aria-modal="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <div className="card w-full max-w-md p-6">{children}</div>
-    </div>
+    </>
   );
 }
 
 function DeckCard({
   deck,
   lang,
+  index,
   href,
   menuOpen,
   busy,
@@ -564,7 +599,8 @@ function DeckCard({
   onDownload,
 }: {
   deck: DeckInfo;
-  lang: "en" | "id";
+  lang: Lang;
+  index: number;
   href: string;
   menuOpen: boolean;
   busy: boolean;
@@ -580,90 +616,117 @@ function DeckCard({
     ["queued", "outlining", "writing", "validating"].includes(deck.latestJob.status);
   const slideTotal = deck.content?.slides.length ?? deck.outline?.slides.length ?? deck.slideCount;
   return (
-    <article className="card overflow-visible p-3">
-      <a href={href} className="dk-th block" aria-label={deck.title}>
-        <SlidePreview slide={coverSlide(deck)} theme={deck.template} n={1} total={slideTotal} />
+    <article
+      className={`dk${failed ? " fail" : ""}`}
+      style={{ "--td": `${index * 0.05}s` } as React.CSSProperties}
+    >
+      <a className="dk-th" href={href} aria-label={deck.title}>
+        <span className="ghost2" />
+        <span className="ghost1" />
+        <SlidePreview
+          frame
+          slide={coverSlide(deck)}
+          theme={deck.template}
+          n={1}
+          total={slideTotal}
+        />
       </a>
-      <div className="px-1 pb-1 pt-3">
-        <div className="relative flex items-start gap-2">
-          <a
-            href={href}
-            className="min-w-0 flex-1 truncate font-extrabold hover:underline"
-            title={deck.title}
-          >
-            {deck.title}
-          </a>
-          <button
-            type="button"
-            className="btn-ghost flex-none !px-2 !py-1"
-            aria-label={t(lang, "dashboard.actions")}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={onMenu}
-          >
-            <Ellipsis size={17} />
-          </button>
-          {menuOpen ? (
-            <div className="deckmenu" role="menu">
-              <button type="button" onClick={onRename}>
-                <Pencil size={15} /> {t(lang, "dashboard.rename")}
-              </button>
-              <button type="button" onClick={onDuplicate}>
-                <Copy size={15} /> {t(lang, "dashboard.duplicate")}
-              </button>
-              {deck.content ? (
-                <button type="button" disabled={busy} onClick={onDownload}>
-                  <Download size={15} /> {t(lang, "dashboard.download")}
+      <div className="dk-bd">
+        <div className="dk-t">
+          <a href={href}>{deck.title}</a>
+          <span data-menu-wrap data-open={menuOpen}>
+            <button
+              type="button"
+              className="btn icon sm ghost"
+              aria-label={t(lang, "dashboard.actions")}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={onMenu}
+            >
+              <Icon name="ellipsis" />
+            </button>
+            {menuOpen ? (
+              <div className="menu" role="menu" style={{ top: "calc(100% + 4px)", right: 0 }}>
+                <a href={href}>
+                  <Icon name="square-pen" size="sm" />
+                  {t(lang, "dashboard.openEditor")}
+                </a>
+                {deck.content ? (
+                  <button type="button" disabled={busy} onClick={onDownload}>
+                    <Icon name="download" size="sm" />
+                    {t(lang, "dashboard.download")}
+                  </button>
+                ) : null}
+                <button type="button" onClick={onRename}>
+                  <Icon name="pencil" size="sm" />
+                  {t(lang, "dashboard.rename")}
                 </button>
-              ) : null}
-              <button type="button" className="danger" onClick={onDelete}>
-                <Trash2 size={15} /> {t(lang, "dashboard.delete")}
-              </button>
-            </div>
-          ) : null}
+                <button type="button" onClick={onDuplicate}>
+                  <Icon name="copy" size="sm" />
+                  {t(lang, "dashboard.duplicate")}
+                </button>
+                <hr />
+                <button type="button" className="danger" onClick={onDelete}>
+                  <Icon name="trash-2" size="sm" />
+                  {t(lang, "dashboard.delete")}
+                </button>
+              </div>
+            ) : null}
+          </span>
         </div>
-        <div
-          className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-          style={{ color: "var(--ink-soft)" }}
-        >
-          <span className="badge lang">{deck.deckLang.toUpperCase()}</span>
+        <div className="dk-m">
+          <span className="badge lang" title={t(lang, "lang.deck")}>
+            {deck.deckLang.toUpperCase()}
+          </span>
           <span>{TEMPLATE_NAMES[deck.template][lang]}</span>
-          <span aria-hidden="true">•</span>
+          <span className="sep">•</span>
           <span>{t(lang, "dashboard.slidesCount", { n: slideTotal })}</span>
-          <span aria-hidden="true">•</span>
+          <span className="sep">•</span>
           <span>{ago(lang, deck.updatedAt)}</span>
         </div>
         {failed ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div>
             <span className="badge err">
-              <AlertTriangle size={12} /> {t(lang, "dashboard.notCreated")}
-            </span>
-            <a href={href} className="text-xs font-bold" style={{ color: "var(--accent-ink)" }}>
-              {t(lang, "dashboard.retry")} →
+              <Icon name="circle-alert" size="sm" />
+              {t(lang, "dashboard.notCreated")}
+            </span>{" "}
+            <a
+              className="lnk small"
+              href={href}
+              style={{ color: "var(--accent)", fontWeight: 700 }}
+            >
+              {t(lang, "dashboard.retry")}
             </a>
           </div>
         ) : generating ? (
-          <div className="mt-2">
-            <span className="badge info">{t(lang, "dashboard.generating")}</span>
+          <div>
+            <span className="badge info">
+              <Icon name="list-ordered" size="sm" />
+              {t(lang, "dashboard.generating")}
+            </span>
           </div>
         ) : deck.status === "draft_outline" ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="badge info">{t(lang, "dashboard.outlineDraft")}</span>
-            <a href={href} className="text-xs font-bold" style={{ color: "var(--accent-ink)" }}>
-              {t(lang, "dashboard.continue")} →
+          <div>
+            <span className="badge info">
+              <Icon name="list-ordered" size="sm" />
+              {t(lang, "dashboard.outlineDraft")}
+            </span>{" "}
+            <a
+              className="lnk small"
+              href={href}
+              style={{ color: "var(--accent)", fontWeight: 700 }}
+            >
+              {t(lang, "dashboard.continue")}
             </a>
           </div>
         ) : deck.warningSlides > 0 ? (
-          <div className="mt-2">
+          <div>
             <span className="badge warn">
-              <AlertTriangle size={12} /> {t(lang, "dashboard.tooLong", { n: deck.warningSlides })}
+              <Icon name="triangle-alert" size="sm" />
+              {t(lang, "dashboard.tooLong", { n: deck.warningSlides })}
             </span>
           </div>
-        ) : (
-          <div className="mt-2">
-            <span className="badge ok">{t(lang, "dashboard.ready")}</span>
-          </div>
-        )}
+        ) : null}
       </div>
     </article>
   );

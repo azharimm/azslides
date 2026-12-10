@@ -235,39 +235,59 @@ UI aktif untuk label kartu (design memakai `AZ.lang`), teks isi tetap dari `t(la
 Kredensial Google baru dari vault (`AZSLIDES_GOOGLE_CLIENT_ID`/`_SECRET`) sudah dipasang
 sebagai Worker secret `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` dan worker di-deploy ulang.
 
-### P4 — Dashboard + Settings di dalam AppShell (1½ hari)
+### P4 — Dashboard + Settings di dalam AppShell (1½ hari) ✅ SELESAI 10 Dec 2026
 
 File design: `dashboard.*`, `settings.*`, `shell.js`. File live: `pages/Dashboard.tsx`,
 `pages/Settings.tsx`, `components/ProviderSettings.tsx`, `components/UsagePanel.tsx`.
 
-- [ ] Dashboard: topbar (tile logo + "Decks", search pill, Create gradient), banner kredit
+- [x] Dashboard: topbar (tile logo + "Decks", search pill, Create gradient), banner kredit
       lavender (2 tombol), kartu kuota dua bar (Decks n/20, Storage n/100 MiB) + tautan
       Usage & limits, heading "All decks · n" + segmented Recent/A–Z, grid kartu: cover
       `SlidePreview`, judul clamp 2 baris, menu `...`, meta (badge bahasa mono, template,
       jumlah slide, waktu relatif Intl), chip status (Outline draft + Continue, "1 slide too
       long", Not created, Failed), kartu kosong dashed "+ Create presentation".
-- [ ] Modal dashboard: rename (input autofocus), duplicate (kuota terlihat), delete
+- [x] Modal dashboard: rename (input autofocus), duplicate (kuota terlihat), delete
       (retensi dijelaskan, tombol danger) — memakai modal bersama P1.
-- [ ] Settings tab bar bergaris bawah (AI provider, Usage & limits, Account,
+- [x] Settings tab bar bergaris bawah (AI provider, Usage & limits, Account,
       Privacy & retention) sesuai ikon design.
-- [ ] Tab provider: kartu "LLM provider" + penghitung `0 saved`; grid 3×2 dengan
+- [x] Tab provider: kartu "LLM provider" + penghitung `0 saved`; grid 3×2 dengan
       **logo resmi** (`brand/providers/`: OpenAI Blossom hitam/putih di tile netral,
       Anthropic wordmark, bintang Gemini, paus DeepSeek, awan Cloudflare oranye,
       ikon server generik untuk kompatibel), dot status, outline tebal saat terpilih.
-- [ ] Panel Connect: model select + helper, field Base URL + Model khusus kompatibel,
+- [x] Panel Connect: model select + helper, field Base URL + Model khusus kompatibel,
       input key mono dengan toggle mata, checkbox pemahaman billing, tombol
       "Test & activate for this signed-in session", tautan Official pricing;
       rail kanan "What happens to your key" 1–4 + chip "Never stored in:".
-- [ ] State provider lengkap: testing (spinner), ready (badge Active + aturan 3 baris
+- [x] State provider lengkap: testing (spinner), ready (badge Active + aturan 3 baris
       `klife` + progress **dihapus** sesuai design + "Forget key now" merah solid +
       Replace key), expired ("Your key was forgotten"), 6 error persis `AZ.keyErrors`
       (rejected, billing, model, rate, timeout, invalid result) dengan ikon/warna design,
       modal forget (dampak job aktif).
-- [ ] Tab usage (`ucards` + `ledger`), tab account (baris akun Google + logo G, sesi,
+- [x] Tab usage (`ucards` + `ledger`), tab account (baris akun Google + logo G, sesi,
       sign-out everywhere, zona bahaya hapus akun dengan ketik DELETE/HAPUS), tab data
       (tabel retensi `rtab`, `flowbox`).
 - **Acceptance:** `dash` (7 state), `st-provider*` (11 state), `st-usage`, `st-account`,
   `st-data` cocok, termasuk `-390` dan `-dark`.
+
+Hasil P4 (harness ulang penuh, 89 state): dashboard & settings jauh lebih dekat ke mockup.
+Angka per shot: `dash-1440` 27,3→**21,2%**, `dash-1440-id` →21,9%, `dash-1440-dark` →24,6%,
+`dash-empty-1440` →25,6%, `dash-limit-1440` →29,5%, `dash-paused-1440` →20,8%,
+`dash-failed-1440` →24,2%, `dash-rename-1440` →12,7%, `dash-dup-1440` →14,3%,
+`dash-delete-1440` →13,9%, `st-provider-1440` →**9,9%**, `st-provider-1440-dark` →10,0%,
+`st-provider-compat-1440` →8,7%, `st-usage-1440` →**6,8%**, `st-account-1440` →**4,6%**,
+`st-data-1440` →**4,3%**. Sisa diff dashboard = data seed sungguhan (jumlah deck/ukuran
+storage berbeda dari angka contoh mockup, chip status & waktu relatif) plus deviasi copy
+PPTX §8; layout, kartu kuota, grid, menu, dan modal sudah selaras (dicek visual berdampingan).
+11 state `st-provider-*` sisanya (ready/testing/5 error/expired/forget) tetap **blocked**
+karena butuh key provider nyata — komponennya sudah dibangun tapi belum bisa difoto.
+
+Catatan implementasi: topbar halaman kini dimiliki halaman (`AppTopbar`) dan `AppShell`
+melewatkan bar mobile-nya di `/dashboard` & `/settings` (tetap dipakai di `/new`); modal
+design `.scrim/.modal` di-port ke komponen `Modal` bersama; menu kartu deck dirender inline
+sehingga kartu terbuka diberi `z-index` lebih tinggi agar tidak tertutup baris grid
+berikutnya (design melemparkan menu ke `<body>`). Baris "Presentation language" tidak
+ditampilkan di tab Account karena mockup design juga tidak memuatnya (bahasa deck diatur di
+alur New presentation, fase P5).
 
 ### P5 — Alur New presentation (1 hari)
 
