@@ -1110,6 +1110,12 @@ export function t(lang: Lang, key: StringKey, vars?: Record<string, string | num
   return out;
 }
 
+/** Inline bilingual helper for long marketing copy (design `[[en||id]]`).
+ * Keeps the design wording verbatim without inflating the key registry. */
+export function bi(lang: Lang, en: string, id: string): string {
+  return lang === "id" ? id : en;
+}
+
 export function detectLang(): Lang {
   const saved =
     typeof localStorage !== "undefined" ? localStorage.getItem("azslides_ui_lang") : null;

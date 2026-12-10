@@ -1,3 +1,4 @@
+import type { TemplateId } from "@azslides/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGetDeck, type DeckContent } from "../api.ts";
 import { SlidePreview } from "../components/SlidePreview.tsx";
+import { EXAMPLES } from "../examples.ts";
 import { t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
@@ -34,8 +36,27 @@ export function PresenterPage() {
   idxRef.current = idx;
 
   const id = window.location.pathname.split("/").filter(Boolean)[1] ?? "";
+  const search = new URLSearchParams(window.location.search);
+  const exampleParam = search.get("example");
+  const exampleId = exampleParam && exampleParam in EXAMPLES ? (exampleParam as TemplateId) : null;
+  const isExample = exampleId !== null;
 
   useEffect(() => {
+    if (exampleId) {
+      const data = EXAMPLES[exampleId];
+      setContent({
+        title: data.title,
+        dlang: data.lang,
+        template: exampleId,
+        layoutMode: "auto",
+        slides: data.slides,
+      });
+      return;
+    }
+    if (exampleParam && !exampleId) {
+      setMissing(true);
+      return;
+    }
     if (!id) return;
     let cancelled = false;
     void (async () => {
@@ -54,7 +75,7 @@ export function PresenterPage() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, exampleId, exampleParam]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setSecs((s) => s + 1), 1000);
@@ -82,6 +103,11 @@ export function PresenterPage() {
     }
   }, []);
 
+  const exitTo = useCallback(() => {
+    if (isExample) void navigate({ to: "/templates" });
+    else void navigate({ to: "/deck/$id", params: { id } });
+  }, [isExample, navigate, id]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -107,15 +133,15 @@ export function PresenterPage() {
         if (overview) {
           setOverview(false);
         } else {
-          void navigate({ to: "/deck/$id", params: { id } });
+          exitTo();
         }
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [go, total, overview, toggleFullscreen, navigate, id]);
+  }, [go, total, overview, toggleFullscreen, exitTo]);
 
-  if (!user) {
+  if (!user && !isExample) {
     return (
       <div className="mx-auto max-w-xl px-4 py-14">
         <p className="card p-6">
@@ -316,7 +342,7 @@ export function PresenterPage() {
           type="button"
           className={hudBtn}
           aria-label={t(lang, "present.exit")}
-          onClick={() => void navigate({ to: "/deck/$id", params: { id } })}
+          onClick={exitTo}
         >
           <X size={19} />
         </button>

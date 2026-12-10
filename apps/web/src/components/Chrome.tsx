@@ -1,7 +1,7 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { apiLogout } from "../api.ts";
-import { t } from "../i18n.ts";
+import { bi, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 import { Icon } from "./Icon.tsx";
 import { Wordmark } from "./Logo.tsx";
@@ -14,6 +14,7 @@ export { Wordmark as Logo };
 export function MarketingChrome({ children }: { children: ReactNode }) {
   const { user, lang, setUser } = useSession();
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (l) => l.pathname });
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function MarketingChrome({ children }: { children: ReactNode }) {
             <a className="navlink hide-sm" href="/#examples">
               {t(lang, "nav.examples")}
             </a>
-            <a className="navlink hide-sm" href="/#cost">
+            <a className="navlink hide-sm" href="/#costs">
               {t(lang, "nav.costs")}
             </a>
             <a className="navlink hide-sm" href="/#privacy">
@@ -80,12 +81,20 @@ export function MarketingChrome({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="flex-1">{children}</main>
-      <footer
-        className="mx-auto w-full max-w-6xl px-4 py-8 text-sm"
-        style={{ color: "var(--ink-soft)" }}
-      >
-        <p>AzSlides · MIT · {t(lang, "landing.note")}</p>
-      </footer>
+      {pathname === "/" ? (
+        <footer className="foot">
+          <div className="wrap foot-in">
+            <Wordmark />
+            <span className="muted small">
+              {bi(lang, "Open source. PPTX you own.", "Open source. PPTX milikmu.")}
+            </span>
+            <span className="foot-l">
+              <a href="/#privacy">{t(lang, "nav.privacy")}</a>
+              <a href="/#selfhost">{bi(lang, "Self-host", "Self-host")}</a>
+            </span>
+          </div>
+        </footer>
+      ) : null}
     </div>
   );
 }

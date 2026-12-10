@@ -15,6 +15,8 @@ export interface PreviewSlide {
   cap?: string;
   quote?: string;
   by?: string;
+  /** Sample slide flagged as intentionally too dense (design deck data). */
+  over?: boolean;
 }
 
 const ul = (items: string[]) => (
@@ -56,6 +58,9 @@ export function SlidePreview({
   total = 1,
   onOverflow,
   showOverflowBadge = false,
+  frame = false,
+  className,
+  style,
 }: {
   slide: PreviewSlide;
   theme: TemplateId;
@@ -63,6 +68,10 @@ export function SlidePreview({
   total?: number;
   onOverflow?: (overflow: boolean) => void;
   showOverflowBadge?: boolean;
+  /** Wrap in the design `.sframe` (shadowed card) used by marketing showcases. */
+  frame?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const onOverflowRef = useRef(onOverflow);
@@ -145,8 +154,8 @@ export function SlidePreview({
     );
   }
 
-  return (
-    <div className={`sl th-${theme} ly-${s.ly}`} role="img" aria-label={s.t}>
+  const content = (
+    <>
       <div className="sl-in">
         {s.kick ? (
           <div className="sl-kick">
@@ -162,13 +171,36 @@ export function SlidePreview({
           {body}
         </div>
       </div>
-      {overflow ? <div className="sl-ovf" aria-hidden="true" /> : null}
+      {overflow && (showOverflowBadge || !!onOverflow) ? (
+        <div className="sl-ovf" aria-hidden="true" />
+      ) : null}
       {showOverflowBadge && overflow ? <div className="sl-ovf-badge">⚠ overflow</div> : null}
       {s.ly !== "cover" ? (
         <div className="sl-pg">
           {n} / {total}
         </div>
       ) : null}
+    </>
+  );
+
+  if (frame) {
+    return (
+      <div className={`sframe${className ? ` ${className}` : ""}`} style={style}>
+        <div className={`sl th-${theme} ly-${s.ly}`} role="img" aria-label={s.t}>
+          {content}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`sl th-${theme} ly-${s.ly}${className ? ` ${className}` : ""}`}
+      role="img"
+      aria-label={s.t}
+      style={style}
+    >
+      {content}
     </div>
   );
 }

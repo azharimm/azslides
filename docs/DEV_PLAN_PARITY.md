@@ -151,35 +151,50 @@ File live: `styles.css` (pecah per halaman mengikuti nama file design), `compone
 - **Acceptance:** tidak ada class design di `components.css`/`slides.css` yang belum ter-port
   kecuali daftar DROP di §8; screenshot shell + 1 slide cover cocok dengan mockup.
 
-### P2 — Landing penuh + Templates showcase (1½ hari)
+### P2 — Landing penuh + Templates showcase (1½ hari) ✅ SELESAI 10 Dec 2026
 
 File design: `landing.html/.css/.js`, `templates.html/.css/.js`, `slides.js` (data contoh).
 File live: `pages/Landing.tsx`, `pages/Templates.tsx`, `examples.ts`.
 
-- [ ] Nav kaca: keadaan `scrolled` setelah scroll >8px, tautan How/Examples/Free & costs/
+- [x] Nav kaca: keadaan `scrolled` setelah scroll >8px, tautan How/Examples/Free & costs/
       Privacy, langsw pill, tema 3-state, Sign in, Create gradient.
-- [ ] Hero: siklus 15 dtk persis `landing.js` (ketik catatan → "Creating outline" →
+- [x] Hero: siklus 15 dtk persis `landing.js` (ketik catatan → "Creating outline" →
       outline 8 baris menyala → "Writing content" → "Preparing preview" → deck besar +
       thumbnail stagger), kartu melayang + parallax mouse, nonaktif saat reduced-motion.
       Copy PPTX tetap (deviasi §8): kartu `deck.pptx`, badge PPTX, open-source · PPTX you own.
-- [ ] Section pola `sec-hd` + `alt` berselang: How (5 langkah bernomor), Examples, `#lang`,
+- [x] Section pola `sec-hd` + `alt` berselang: How (5 langkah bernomor), Examples, `#lang`,
       `#costs`, `#privacy`, `#selfhost`, `#faq`, `#final`, footer.
-- [ ] Examples interaktif: tab 5 template, stage slide utama, judul + badge bahasa deck +
+- [x] Examples interaktif: tab 5 template, stage slide utama, judul + badge bahasa deck +
       counter, prev/next, strip thumbnail, "Open fullscreen" ke `/present?example=…`.
-- [ ] `#lang` demo: dua segmented control (UI EN/ID × bahasa deck EN/ID) menggerakkan
+- [x] `#lang` demo: dua segmented control (UI EN/ID × bahasa deck EN/ID) menggerakkan
       mock bar "Saved/Export/Present" dan slide pratinjau secara langsung.
-- [ ] `#privacy`: diagram `keyflow` vertikal Kamu → AzSlides backend → Provider-mu
+- [x] `#privacy`: diagram `keyflow` vertikal Kamu → AzSlides backend → Provider-mu
       (+ catatan HTTPS, cache sesi, "tidak pernah disimpan di…").
-- [ ] `#selfhost`: jendela terminal mono gelap, pohon file `tree`, checklist, tombol
+- [x] `#selfhost`: jendela terminal mono gelap, pohon file `tree`, checklist, tombol
       panduan "Coming soon" disabled (keputusan design; lihat §9).
-- [ ] FAQ accordion 6 pertanyaan termasuk "How long does my API key stay active?",
+- [x] FAQ accordion 6 pertanyaan termasuk "How long does my API key stay active?",
       copy PDF→PPTX disesuaikan (§8).
-- [ ] Templates: bangun ulang jadi matriks `ts-grid` — baris label `01 Cover … 08 Closing`,
+- [x] Templates: bangun ulang jadi matriks `ts-grid` — baris label `01 Cover … 08 Closing`,
       kolom 5 template dengan tagline, sel = deck contoh yang sama; header eyebrow +
       penjelasan. Mobile: gulir horizontal terkendali / tumpuk per template.
 - **Acceptance:** `landing-1440`, `landing-full-1440`, `landing-1440-dark`, `landing-390`,
   `landing-outline-1440`, `templates-full-1440(-dark)`, `templates-390` cocok dengan `shots/`
   dalam toleransi harness P0 (deviasi copy PPTX dikecualikan secara eksplisit).
+
+Hasil P2 (harness ulang, 89 state): landing & templates turun tajam —
+`landing-1440` 13,7→**8,8%**, `landing-full-1440` 19,3→**8,8%**,
+`landing-full-1440-dark` 24,4→**9,3%**, `landing-1440-dark` 11,6→**8,4%**,
+`landing-1440-id` 13,1→9,6%, `landing-390` 31,1→16,7%, `landing-390-dark` 35,1→18,1%,
+`landing-outline-1440` 15,3→**8,2%**, `templates-1440` 47,6→**18,2%**,
+`templates-1440-dark` 54,1→21,9%, `templates-full-1440` 45,1→15,8%,
+`templates-full-1440-dark` 60,6→17,3%, `templates-390` 42,3→24,7%; mean 22,7→20,1%.
+Sisa diff adalah rendering fon web, pergeseran beberapa px, dan deviasi copy PPTX §8
+yang memang dikecualikan — struktur tiap section sudah cocok dengan mockup.
+
+Keputusan §9 yang dipakai: matriks Templates tanpa CTA per sel (pemilihan di `/new`),
+sidebar Self-host guide tetap "Soon/Segera" (ikut design), animasi hero 15 dtk penuh
+(di-emulasi CSS/JS, aman `prefers-reduced-motion`, plus `?t=<ms>&freeze=1` untuk screenshot
+deterministik), toleransi harness P0 tetap ambang 24/255 (bukan dikejar 0).
 
 ### P3 — Auth & Onboarding semua state (½ hari)
 

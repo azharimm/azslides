@@ -29,7 +29,9 @@ const PresenterPage = lazyRouteComponent(() => import("./pages/Presenter.tsx"), 
 function ShellSwitch() {
   const pathname = useLocation({ select: (l) => l.pathname });
   // Editor and presenter are chromeless stages (design): no nav, no footer.
-  if (pathname.startsWith("/deck/") || pathname.startsWith("/present/")) return <Outlet />;
+  if (pathname.startsWith("/deck/") || pathname.startsWith("/present")) return <Outlet />;
+  // Templates is a standalone showcase with its own brand header (design templates.html).
+  if (pathname.startsWith("/templates")) return <Outlet />;
   // Signed-in app pages live in the sidebar shell (design shell.js).
   if (
     pathname.startsWith("/dashboard") ||
@@ -97,6 +99,11 @@ const presentRoute = createRoute({
   path: "/present/$id",
   component: PresenterPage,
 });
+const presentExampleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/present",
+  component: PresenterPage,
+});
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -117,6 +124,7 @@ const routeTree = rootRoute.addChildren([
   newDeckRoute,
   deckRoute,
   presentRoute,
+  presentExampleRoute,
   settingsRoute,
   previewRoute,
 ]);

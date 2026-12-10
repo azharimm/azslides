@@ -115,8 +115,11 @@ async function deckMenuAction(page, names) {
 // Each receives (page, variant) where variant = {theme, lang, deckLang, mobile, full}.
 // Throw Blocked(reason) when the live app cannot reach the design state.
 const CAPTURES = {
-  landing: async (p) => {
-    await p.goto(`${WEB}/`, { waitUntil: "load" });
+  landing: async (p, v) => {
+    // screens.json captures the hero frozen at t=12500 (deck ready); the extra
+    // shoot.py state freezes the outline stage at t=6300.
+    const t = v.shot === "landing-outline-1440" ? 6300 : 12500;
+    await p.goto(`${WEB}/?t=${t}&freeze=1`, { waitUntil: "load" });
     await settle(p);
   },
   templates: async (p) => {
