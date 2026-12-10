@@ -1,28 +1,36 @@
 {
-  // AzSlides API — Cloudflare Workers Free (Phase 0 skeleton).
-  // Placeholder IDs work for local `wrangler dev`; replace with real
-  // D1/KV/Queue IDs before any deploy (npm run deploy phase will do this).
+  // AzSlides Worker (production): Hono API + web SPA via Static Assets,
+  // D1 + KV + Queues (AI jobs) + Cron cleanup. Deployed 2026-12-10.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "azslides-api",
+  "name": "azslides",
   "main": "apps/api/src/index.ts",
   "compatibility_date": "2026-12-10",
   "workers_dev": true,
+  "routes": [{ "pattern": "azslides.azharimm.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./apps/web/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
   "vars": {
-    "ENV": "development",
-    "SELF_HOST": "false"
+    "ENV": "production",
+    "SELF_HOST": "false",
+    "WEB_ORIGIN": "https://azslides.azharimm.com",
+    "AUTH_REDIRECT_URI": "https://azslides.azharimm.com/auth/google/callback"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "azslides",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "ed754c9f-fad5-445e-b5ff-d56c54f8758c",
       "migrations_dir": "apps/api/db/migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "KV",
-      "id": "00000000000000000000000000000000"
+      "id": "1076ef00f13f427388a1dca0ddcb2665"
     }
   ],
   "queues": {

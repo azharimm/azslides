@@ -33,6 +33,8 @@ export interface ApiEnv {
   DAILY_FREE_CAP_UNITS?: string;
   AI?: { run(model: string, inputs: Record<string, unknown>): Promise<unknown> };
   AI_JOBS?: { send(message: unknown): Promise<void> };
+  /** Workers Static Assets binding (web SPA), present in production deploys. */
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   /** Sponsor credentials for the 1 free presentation (Phase 4 jobs). */
   FREE_PROVIDER?: string;
   FREE_API_KEY?: string;

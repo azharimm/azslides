@@ -78,6 +78,25 @@ BYOK encryption needs `KEY_ENCRYPTION_SECRET` in the environment (the local
 Bun dev server falls back to a clearly-marked dev-only secret). The daily
 free-generation cap is `DAILY_FREE_CAP_UNITS` (default 200).
 
+## Production (Cloudflare Workers)
+
+Live at **https://azslides.azharimm.com** (fallback:
+https://azslides.azhari-marzan.workers.dev). One Worker named `azslides`
+serves the Hono API, the web SPA (Static Assets from `apps/web/dist`), D1,
+KV, the AI job Queue, and the daily cleanup Cron. `wrangler.jsonc` holds the
+real resource IDs (D1 `azslides`, KV `azslides-cache`, queues
+`azslides-ai-jobs` + dead-letter). Redeploy:
+
+```bash
+bun run --cwd apps/web build
+bunx wrangler d1 migrations apply azslides --remote   # when migrations change
+bunx wrangler deploy
+```
+
+Secrets (not in git): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+`KEY_ENCRYPTION_SECRET`. Sponsor free-trial creds (`FREE_*` /
+`TOKEN_HARBOR_API_KEY`) are optional and currently unset.
+
 ## Self-host (Docker, no Chromium)
 
 Single-owner workspace: no public registration and no sponsor free credit,

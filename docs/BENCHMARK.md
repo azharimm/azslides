@@ -5,13 +5,13 @@ Metode: deck maksimum yang didukung schema (10 slide, kode 24 baris x2, diagram 
 poin panjang), dibangun 5x per template dengan `deckToPptxBytes`, dilaporkan median.
 Ulangi kapan saja dengan `bun run bench` (script `packages/pptx/scripts/benchmark.ts`).
 
-| Template | Median waktu bangun (ms) | Ukuran file (KiB) |
-|---|---:|---:|
-| minimal | 11 | 238 |
-| technical | 12 | 229 |
-| editorial | 12 | 233 |
-| lesson | 10 | 269 |
-| pitch | 7 | 228 |
+| Template  | Median waktu bangun (ms) | Ukuran file (KiB) |
+| --------- | -----------------------: | ----------------: |
+| minimal   |                       11 |               238 |
+| technical |                       12 |               229 |
+| editorial |                       12 |               233 |
+| lesson    |                       10 |               269 |
+| pitch     |                        7 |               228 |
 
 Terberat: **12 ms**, terbesar: **269 KiB**.
 
