@@ -58,6 +58,7 @@ export function SlidePreview({
   total = 1,
   onOverflow,
   showOverflowBadge = false,
+  showOverflowLine = true,
   frame = false,
   className,
   style,
@@ -68,6 +69,8 @@ export function SlidePreview({
   total?: number;
   onOverflow?: (overflow: boolean) => void;
   showOverflowBadge?: boolean;
+  /** Draw the red bottom overflow indicator line when overflowing. */
+  showOverflowLine?: boolean;
   /** Wrap in the design `.sframe` (shadowed card) used by marketing showcases. */
   frame?: boolean;
   className?: string;
@@ -171,7 +174,7 @@ export function SlidePreview({
           {body}
         </div>
       </div>
-      {overflow && (showOverflowBadge || !!onOverflow) ? (
+      {overflow && showOverflowLine && (showOverflowBadge || !!onOverflow) ? (
         <div className="sl-ovf" aria-hidden="true" />
       ) : null}
       {showOverflowBadge && overflow ? <div className="sl-ovf-badge">⚠ overflow</div> : null}

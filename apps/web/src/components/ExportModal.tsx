@@ -1,8 +1,18 @@
-import { AlertTriangle, Check, Download, Loader2, Presentation, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { DeckContent } from "../api.ts";
 import { type Lang, t } from "../i18n.ts";
-import { downloadDeckPptx } from "../pptx-download.ts";
+import { downloadDeckPptx, type PptxExportResult, triggerPptxDownload } from "../pptx-download.ts";
+import { Icon } from "./Icon.tsx";
+import { Modal } from "./Modal.tsx";
+
+type ExportPhase = "choose" | "progress" | "done" | "error";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = Math.round(bytes / 1024);
+  if (kb < 1024) return `${kb} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function ExportModal({
   lang,
@@ -18,142 +28,249 @@ export function ExportModal({
   onGoToSlide: (index: number) => void;
 }) {
   const [confirmOverflow, setConfirmOverflow] = useState(false);
-  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const [phase, setPhase] = useState<ExportPhase>("choose");
+  const [progress, setProgress] = useState(0);
+  const [result, setResult] = useState<PptxExportResult | null>(null);
   const blocked = overflowIndices.length > 0 && !confirmOverflow;
+  const totalSlides = content.slides.length;
+
+  useEffect(() => {
+    if (phase !== "progress") return;
+    const started = performance.now();
+    const timer = window.setInterval(() => {
+      const elapsed = performance.now() - started;
+      const pct = Math.min(92, Math.round((elapsed / 650) * 92));
+      setProgress((prev) => (pct > prev ? pct : prev));
+    }, 60);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
   const run = async () => {
-    setState("busy");
+    setPhase("progress");
+    setProgress(12);
     try {
-      await downloadDeckPptx(content);
-      setState("done");
+      const minVisualMs = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+        ? 50
+        : 650;
+      const [built] = await Promise.all([
+        downloadDeckPptx(content),
+        new Promise((r) => window.setTimeout(r, minVisualMs)),
+      ]);
+      setProgress(100);
+      setResult(built);
+      setPhase("done");
     } catch {
-      setState("failed");
+      setPhase("error");
     }
   };
 
-  return (
-    <div
-      className="modalwrap"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t(lang, "export.title")}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <div className="card w-full max-w-lg p-6">
-        <div className="flex items-start gap-3">
-          <span
-            className="grid h-11 w-11 flex-none place-items-center rounded-xl"
-            style={{ background: "var(--accent-soft)", color: "var(--accent-ink)" }}
-          >
-            <Download size={20} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h3 className="text-lg font-extrabold">{t(lang, "export.title")}</h3>
-            <p className="text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "export.body")}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn-ghost !px-2 !py-1"
-            aria-label={t(lang, "export.close")}
-            onClick={onClose}
-          >
-            <X size={17} />
-          </button>
+  if (phase === "progress") {
+    const activeSlides = Math.min(
+      totalSlides,
+      Math.max(1, Math.ceil((progress / 100) * totalSlides)),
+    );
+    const stageText =
+      progress < 85
+        ? t(lang, "export.stageBuild", { n: activeSlides, total: totalSlides })
+        : t(lang, "export.stagePack");
+    return (
+      <Modal
+        wide
+        sticky
+        onClose={onClose}
+        icon="loader-circle"
+        iconClass="busy"
+        title={t(lang, "export.exporting")}
+        subtitle={stageText}
+      >
+        <div className="bar shine">
+          <i style={{ "--p": `${progress}%` } as React.CSSProperties} />
         </div>
-
         <div
-          className="srcopt !mt-4"
-          style={{ borderColor: "var(--accent)", boxShadow: "0 0 0 2px var(--accent-soft)" }}
+          className="pages"
+          style={{ gridTemplateColumns: `repeat(${totalSlides}, minmax(0, 1fr))` }}
         >
-          <span className="ri" aria-hidden="true" />
-          <span>
-            <b className="flex items-center gap-2">
-              <Presentation size={17} /> {t(lang, "export.pptxTitle")}
-            </b>
-            <small className="mt-1 block" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "export.pptxBody")}
-            </small>
-            <small className="mt-1 block" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "export.allSlides")}
-            </small>
-          </span>
+          {content.slides.map((s, i) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: slide order tiles
+              key={`${s.ly}-${i}`}
+              className={`pg${i < activeSlides ? " on" : ""}`}
+            />
+          ))}
         </div>
+        <p className="tiny muted">{t(lang, "export.keepEditing")}</p>
+      </Modal>
+    );
+  }
 
-        {overflowIndices.length > 0 ? (
-          <div className="note warn mt-4">
-            <AlertTriangle size={18} className="flex-none" />
-            <div className="flex-1">
-              <p>{t(lang, "export.overflowBody")}</p>
-              <ul className="mt-2 grid gap-1">
-                {overflowIndices.map((i) => (
-                  <li key={i} className="flex items-center gap-2">
-                    <span>{t(lang, "export.overflowSlide", { n: i + 1 })}</span>
-                    <button
-                      type="button"
-                      className="font-bold underline"
-                      style={{ color: "var(--accent-ink)" }}
-                      onClick={() => {
-                        onGoToSlide(i);
-                        onClose();
-                      }}
-                    >
-                      {t(lang, "export.goSlide", { n: i + 1 })} →
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <label className="mt-3 flex cursor-pointer items-center gap-2 font-bold">
-                <input
-                  type="checkbox"
-                  checked={confirmOverflow}
-                  onChange={(e) => setConfirmOverflow(e.target.checked)}
-                />
-                {t(lang, "export.confirmAnyway")}
-              </label>
+  if (phase === "done" && result) {
+    return (
+      <Modal
+        wide
+        showClose
+        closeLabel={t(lang, "export.close")}
+        onClose={onClose}
+        icon="circle-check"
+        iconClass="ok"
+        title={t(lang, "export.doneTitle")}
+        subtitle={t(lang, "export.doneSubtitle")}
+      >
+        <div className="files">
+          <div className="file">
+            <span
+              className="fi"
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 11,
+                display: "grid",
+                placeItems: "center",
+                background: "var(--accent-soft)",
+                color: "var(--accent)",
+              }}
+            >
+              <Icon name="presentation" />
+            </span>
+            <div>
+              <div className="mono">{result.filename}</div>
+              <div className="tiny muted">
+                {t(lang, "export.slidesSize", {
+                  n: totalSlides,
+                  size: formatBytes(result.sizeBytes),
+                })}
+              </div>
             </div>
+            <button
+              className="btn sm primary"
+              type="button"
+              onClick={() => triggerPptxDownload(result.bytes, result.filename)}
+            >
+              <Icon name="download" size="sm" />
+              {t(lang, "export.download")}
+            </button>
           </div>
-        ) : null}
+        </div>
+        <div className="note">
+          <Icon name="info" />
+          <div className="small">{t(lang, "export.doneNote")}</div>
+        </div>
+      </Modal>
+    );
+  }
 
-        {state === "failed" ? (
-          <p className="note err mt-4" role="alert">
-            {t(lang, "export.failed")}
-          </p>
-        ) : null}
-        {state === "done" ? (
-          <p className="note mt-4">
-            <Check size={18} className="flex-none" /> {t(lang, "export.done")}
-          </p>
-        ) : null}
-        <p className="mt-4 text-sm" style={{ color: "var(--ink-soft)" }}>
-          {t(lang, "export.fontNote")}
-        </p>
+  if (phase === "error") {
+    return (
+      <Modal
+        wide
+        showClose
+        closeLabel={t(lang, "export.close")}
+        onClose={onClose}
+        icon="circle-alert"
+        iconClass="err"
+        title={t(lang, "export.errorTitle")}
+        subtitle={t(lang, "export.errorSubtitle")}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={onClose}>
+              {t(lang, "export.close")}
+            </button>
+            <button type="button" className="btn primary" onClick={() => void run()}>
+              <Icon name="rotate-ccw" />
+              {t(lang, "export.tryAgain")}
+            </button>
+          </>
+        }
+      >
+        <div className="note">
+          <Icon name="info" />
+          <div>{t(lang, "export.errorNote")}</div>
+        </div>
+      </Modal>
+    );
+  }
 
-        <div className="mt-5 flex justify-end gap-3">
-          <button type="button" className="btn-ghost" onClick={onClose}>
-            {t(lang, "export.close")}
+  return (
+    <Modal
+      wide
+      showClose
+      closeLabel={t(lang, "export.close")}
+      onClose={onClose}
+      icon="download"
+      title={t(lang, "export.title")}
+      subtitle={t(lang, "export.body")}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            {t(lang, "export.cancel")}
           </button>
           <button
             type="button"
-            className="btn-primary"
-            disabled={blocked || state === "busy"}
+            className={`btn primary${blocked ? " is-disabled" : ""}`}
+            disabled={blocked}
             onClick={() => void run()}
           >
-            {state === "busy" ? <Loader2 size={17} className="spin" /> : <Download size={17} />}
-            {state === "failed"
-              ? t(lang, "common.retry")
-              : state === "busy"
-                ? t(lang, "export.preparing")
-                : t(lang, "export.button")}
+            <Icon name="download" />
+            {t(lang, "export.button")}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="exopts">
+        <button type="button" className="exo" aria-pressed="true" style={{ cursor: "default" }}>
+          <span className="fi zip">
+            <Icon name="presentation" size="lg" />
+          </span>
+          <span>
+            <b>{t(lang, "export.pptxTitle")}</b>
+            <small>{t(lang, "export.pptxBody")}</small>
+            <small className="mono">{t(lang, "export.allSlides")}</small>
+          </span>
+          <span className="cb" aria-hidden="true">
+            <Icon name="check" />
+          </span>
+        </button>
       </div>
-    </div>
+
+      {overflowIndices.length > 0 ? (
+        <div className="note warn">
+          <Icon name="triangle-alert" />
+          <div>
+            <b>
+              {t(lang, "export.overflowSlidesTitle", {
+                list: overflowIndices.map((i) => i + 1).join(", "),
+              })}
+            </b>{" "}
+            {t(lang, "export.overflowBody")}
+            <div className="acts">
+              {overflowIndices.map((i) => (
+                <button
+                  key={i}
+                  className="btn sm"
+                  type="button"
+                  onClick={() => {
+                    onGoToSlide(i);
+                    onClose();
+                  }}
+                >
+                  {t(lang, "export.goSlide", { n: i + 1 })}
+                </button>
+              ))}
+            </div>
+            <label className="check small" style={{ marginTop: 10 }}>
+              <input
+                type="checkbox"
+                checked={confirmOverflow}
+                onChange={(e) => setConfirmOverflow(e.target.checked)}
+              />
+              {t(lang, "export.confirmAnyway")}
+            </label>
+          </div>
+        </div>
+      ) : null}
+
+      <p className="tiny muted">
+        <Icon name="info" size="sm" /> {t(lang, "export.fontNote")}
+      </p>
+    </Modal>
   );
 }

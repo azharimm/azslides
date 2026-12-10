@@ -12,6 +12,9 @@ export function Modal({
   children,
   footer,
   wide = false,
+  sticky = false,
+  showClose = false,
+  closeLabel = "Close",
 }: {
   onClose: () => void;
   icon?: IconName;
@@ -21,14 +24,17 @@ export function Modal({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
+  sticky?: boolean;
+  showClose?: boolean;
+  closeLabel?: string;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !sticky) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, sticky]);
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop click is a pointer convenience; Escape is handled globally
@@ -37,7 +43,7 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !sticky) onClose();
       }}
     >
       <div className={`modal${wide ? " wide" : ""}`}>
@@ -51,6 +57,16 @@ export function Modal({
             <h3>{title}</h3>
             {subtitle ? <p className="small muted">{subtitle}</p> : null}
           </div>
+          {showClose && !sticky ? (
+            <button
+              type="button"
+              className="btn icon ghost x"
+              aria-label={closeLabel}
+              onClick={onClose}
+            >
+              <Icon name="x" />
+            </button>
+          ) : null}
         </div>
         {children ? <div className="m-bd">{children}</div> : null}
         {footer ? <div className="m-ft">{footer}</div> : null}

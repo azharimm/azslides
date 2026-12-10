@@ -354,7 +354,7 @@ const CAPTURES = {
   },
   "ed-overflow": async (p) => {
     await login(p, USERS.a);
-    await gotoDeck(p, DECKS.overflow);
+    await gotoDeck(p, `${DECKS.overflow}?slide=6`);
   },
   "ed-ai-locked": async (p) => {
     await CAPTURES["ed-overflow"](p);
@@ -375,32 +375,45 @@ const CAPTURES = {
       if (["PATCH", "PUT", "POST"].includes(route.request().method())) return route.abort();
       return route.continue();
     });
-    await gotoDeck(p, DECKS.authTech);
-    const title = p.locator("textarea, input").first();
+    await gotoDeck(p, `${DECKS.authTech}?slide=2`);
+    const title = p.locator("#dTitle, textarea, input").first();
     if (!(await title.isVisible().catch(() => false)))
       throw new Blocked("editor title/content field not found to edit");
     await title.fill("Judul hasil edit (save gagal)");
+    await p.evaluate(() => document.activeElement?.blur?.());
     await settle(p, 2000);
   },
   "ed-export": async (p) => {
-    await CAPTURES.ed(p);
+    await CAPTURES["ed-overflow"](p);
     const btn = p.getByRole("button", { name: /export|ekspor/i }).first();
     if (!(await btn.isVisible().catch(() => false))) throw new Blocked("Export button not found");
     await btn.click();
     await settle(p, 900);
   },
   "ed-export-progress": async (p) => {
-    await CAPTURES["ed-export"](p);
-    await settle(p, 400);
+    await CAPTURES.ed(p);
+    const btn = p.getByRole("button", { name: /export|ekspor/i }).first();
+    if (!(await btn.isVisible().catch(() => false))) throw new Blocked("Export button not found");
+    await btn.click();
+    await settle(p, 300);
+    const confirm = p.locator(".modal .m-ft .btn.primary").first();
+    if (!(await confirm.isVisible().catch(() => false)))
+      throw new Blocked("export confirm button not found in modal");
+    await confirm.click();
+    await p.waitForTimeout(250);
   },
   "ed-export-done": async (p) => {
-    await CAPTURES["ed-export"](p);
-    const confirm = p.getByRole("button", { name: /export|download|generate|buat/i }).last();
+    await CAPTURES.ed(p);
+    const btn = p.getByRole("button", { name: /export|ekspor/i }).first();
+    if (!(await btn.isVisible().catch(() => false))) throw new Blocked("Export button not found");
+    await btn.click();
+    await settle(p, 400);
+    const confirm = p.locator(".modal .m-ft .btn.primary").first();
     if (!(await confirm.isVisible().catch(() => false)))
       throw new Blocked("export confirm button not found in modal");
     await confirm.click();
     const ok = await p
-      .getByText(/ready|siap|selesai|done/i)
+      .getByText(/Export ready|Ekspor siap/i)
       .first()
       .waitFor({ timeout: 20000 })
       .then(() => true)

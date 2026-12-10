@@ -324,34 +324,47 @@ Hasil P5 (harness ulang penuh, 89 state — keseluruhan median 8,2%, mean 12,7%)
 membutuhkan API key AI aktif di env lokal. Juga merapikan `<h2 class="sl-t">` di
 `SlidePreview` dan inline `.ic` SVG di `styles.css`.
 
-### P6 — Editor + modal ekspor PPTX (1½ hari)
+### P6 — Editor + modal ekspor PPTX (1½ hari) ✅ SELESAI 10 Dec 2026
 
 File design: `editor.*` (+ state ekspor di editor). File live: `pages/DeckView.tsx`,
 `components/ExportModal.tsx`. Editor **tidak** dibungkus Chrome/AppShell.
 
-- [ ] Topbar editor persis screenshot design: back, tile logo, judul editable, badge
+- [x] Topbar editor persis screenshot design: back, tile logo, judul editable, badge
       bahasa deck, pemilih template (ikon grid), status simpan (Saved/Saving…/Failed +
       Retry), menu `...`, langsw, tema, Present, Export gradien.
-- [ ] Rail kiri: header "Slides · n", thumbnail bernomor, ring ungu terpilih, badge
+- [x] Rail kiri: header "Slides · n", thumbnail bernomor, ring ungu terpilih, badge
       overflow amber pada slide yang meluber, tombol Add slide di kaki; mobile:
       tumpuk strip → pratinjau → form + catatan `mob-note` "best on desktop".
-- [ ] Tengah: kanvas 16:9, pill navigasi bawah (‹ n / total ›) + teks petunjuk,
+- [x] Tengah: kanvas 16:9, pill navigasi bawah (‹ n / total ›) + teks petunjuk,
       panel speaker notes di bawah kanvas (ikon + "only you see these when presenting").
-- [ ] Panel kanan: tab Content / AI revise; grid layout 3 kolom dengan ikon
+- [x] Panel kanan: tab Content / AI revise; grid layout 3 kolom dengan ikon
       (Cover, Points, Diagram / Code, Two columns, Quote / Closing) terpilih soft-ungu;
       form per layout persis design (label, judul, subjudul, poin + tambah/hapus,
       dua kolom, kode, diagram 2–5 node berbekal label panah, kutipan + atribusi);
       tombol Duplicate/Delete slide + catatan "Manual edits are free".
-- [ ] State editor: `ed-code`, `ed-overflow` (peringatan + aksi Shorten with AI /
+- [x] State editor: `ed-code`, `ed-overflow` (peringatan + aksi Shorten with AI /
       Split into two slides), `ed-save-failed` (draf lokal + Retry), tab AI:
       `locked` (perlu key sendiri), `working`, `compare` (Before/After dengan sorotan
       diff `cmp/diff`, Apply/Undo, pagar basi tetap).
-- [ ] Modal ekspor **adaptasi PPTX-only** (§8): satu kartu "PowerPoint (.pptx) — fully
+- [x] Modal ekspor **adaptasi PPTX-only** (§8): satu kartu "PowerPoint (.pptx) — fully
       editable", daftar slide meluber dengan tautan ke slide + checkbox acknowledgment
       mengunci ekspor, `progress` (bar + tahap), `done` (nama file + ukuran + Unduh lagi),
       `error` (Retry). Tanpa kartu PDF/ZIP/source.
 - **Acceptance:** `ed`, `ed-code`, `ed-overflow`, `ed-ai-*` (3), `ed-save-failed`,
   `ed-export*` (4, versi PPTX) cocok × flags dark/id/390.
+
+Hasil P6 (harness ulang penuh, 89 state — keseluruhan median 8,5%, mean **10,1%**,
+terbaik 1,2%): seluruh 15 varian `ed-*` yang tidak membutuhkan key AI ter-capture &
+turun drastis: `ed-export-progress-1440` 30,5→**6,4%**, `ed-export-done-1440-dark`
+10,7→**6,8%**, `ed-export-done-1440` 28,9→**8,9%**, `ed-390` 50,6→**9,3%**,
+`ed-overflow-390` 57,7→**9,3%**, `ed-save-failed-1440` 23,8→**9,6%**,
+`ed-1440-dark` 14,4→**9,7%**, `ed-1440` 23,9→**9,8%**, `ed-code-1440` 25,2→**10,2%**,
+`ed-1440-id` 24,0→**10,2%**, `ed-overflow-1440` 34,6→**13,1%**,
+`ed-overflow-1440-dark` 24,4→**13,1%**, `ed-ai-locked-1440` 36,4→**13,9%**,
+`ed-export-done-390` 59,3→**17,1%** (1 kartu PPTX vs 2 kartu PDF+ZIP design),
+`ed-export-1440` 38,7→**20,4%** (deviasi §8 PPTX-only). 4 varian `ed-*` tetap blocked
+sesuai ekspektasi: `ed-ai-working-1440`, `ed-ai-compare-1440`, `ed-ai-compare-1440-dark`
+(butuh key AI BYOK aktif) dan `ed-export-error-1440` (ekspor PPTX berjalan di browser).
 
 ### P7 — Presenter + sapuan mobile + QA akhir (1 hari)
 
