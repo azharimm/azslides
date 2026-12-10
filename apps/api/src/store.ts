@@ -74,6 +74,12 @@ export class InMemoryStore implements UserStore {
       if (s.userId === userId && !s.revokedAt) s.revokedAt = new Date().toISOString();
     }
   }
+  async bumpKeyEpoch(sessionId: string) {
+    const s = this.sessions.get(sessionId);
+    if (!s) return 0;
+    s.keyEpoch = (s.keyEpoch ?? 0) + 1;
+    return s.keyEpoch;
+  }
 }
 
 export class D1Store implements UserStore {
@@ -141,19 +147,30 @@ export class D1Store implements UserStore {
   async createSession(s: SessionRecord) {
     await this.db
       .prepare(
-        "INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sessions (id, user_id, token_hash, key_epoch, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(s.id, s.userId, s.tokenHash, s.createdAt, s.expiresAt, s.revokedAt)
+      .bind(s.id, s.userId, s.tokenHash, s.keyEpoch ?? 0, s.createdAt, s.expiresAt, s.revokedAt)
       .run();
   }
   async findSessionByTokenHash(hash: string) {
     const row = await this.db
       .prepare(
-        "SELECT id, user_id AS userId, token_hash AS tokenHash, created_at AS createdAt, expires_at AS expiresAt, revoked_at AS revokedAt FROM sessions WHERE token_hash = ? AND revoked_at IS NULL",
+        "SELECT id, user_id AS userId, token_hash AS tokenHash, key_epoch AS keyEpoch, created_at AS createdAt, expires_at AS expiresAt, revoked_at AS revokedAt FROM sessions WHERE token_hash = ? AND revoked_at IS NULL",
       )
       .bind(hash)
       .first<SessionRecord>();
-    return row ?? null;
+    return row ? { ...row, keyEpoch: row.keyEpoch ?? 0 } : null;
+  }
+  async bumpKeyEpoch(sessionId: string) {
+    await this.db
+      .prepare("UPDATE sessions SET key_epoch = key_epoch + 1 WHERE id = ?")
+      .bind(sessionId)
+      .run();
+    const row = await this.db
+      .prepare("SELECT key_epoch AS keyEpoch FROM sessions WHERE id = ?")
+      .bind(sessionId)
+      .first<{ keyEpoch: number }>();
+    return row?.keyEpoch ?? 0;
   }
   async revokeSession(id: string) {
     await this.db

@@ -48,6 +48,57 @@ export const apiDeleteAccount = (confirm: string) =>
     body: JSON.stringify({ confirm }),
   });
 
+export interface AiKeyStatus {
+  active: boolean;
+  provider?: string;
+  model?: string | null;
+  expiresAt?: string;
+  code?: string;
+}
+
+export interface AiKeyPayload {
+  provider: string;
+  apiKey: string;
+  model?: string;
+  baseUrl?: string;
+  accountId?: string;
+}
+
+export interface AiUsage {
+  creditStatus: "available" | "reserved" | "used";
+  dailySpent: number;
+  dailyCap: number;
+  date: string;
+}
+
+async function aiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { credentials: "include", ...init });
+  const body = (await res.json().catch(() => ({}))) as T & { code?: string };
+  if (!res.ok) {
+    const err = new Error(path) as Error & { code?: string };
+    err.code = body.code;
+    throw err;
+  }
+  return body;
+}
+
+export const apiGetAiKey = () => aiFetch<AiKeyStatus>("/ai-key");
+export const apiTestAiKey = (payload: AiKeyPayload) =>
+  aiFetch<{ ok: boolean }>("/ai-key/test", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+export const apiActivateAiKey = (payload: AiKeyPayload) =>
+  aiFetch<AiKeyStatus>("/ai-key/activate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+export const apiForgetAiKey = () =>
+  aiFetch<{ active: boolean }>("/ai-key/forget", { method: "POST" });
+export const apiGetUsage = () => aiFetch<AiUsage>("/ai/usage");
+
 /** Local development only; the API rejects this unless dev login is enabled. */
 export const apiDevLogin = (email: string) =>
   jsonFetch<{ user: SessionUser }>("/auth/dev-login", {

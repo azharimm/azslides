@@ -1,5 +1,7 @@
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { purgeByokForSession, registerAiRoutes } from "./ai-routes.ts";
+import type { AiStore } from "./ai-store.ts";
 import { newId, randomToken, sha256Hex } from "./crypto.ts";
 import {
   buildGoogleAuthUrl,
@@ -7,28 +9,32 @@ import {
   type GoogleUserInfo,
   googleConfigFromEnv,
 } from "./google.ts";
+import { getKv } from "./kv.ts";
 import { getStore, InMemoryStore } from "./store.ts";
 import {
   type ApiEnv,
+  type KvLike,
   SESSION_COOKIE,
   SESSION_DAYS,
-  type SessionRecord,
   STATE_COOKIE,
   type UiLang,
   type UserRecord,
   type UserStore,
 } from "./types.ts";
 
-export type ApiVariables = {
-  store: UserStore;
-  user?: UserRecord;
-  session?: SessionRecord;
-};
+export type { ApiVariables } from "./types.ts";
+
+import type { ApiVariables } from "./types.ts";
 
 export interface AppOptions {
   store?: UserStore;
   allowDevLogin?: boolean;
   googleFetch?: typeof fetch;
+  aiStore?: AiStore;
+  kv?: KvLike;
+  encryptionSecret?: string;
+  aiFetchFn?: typeof fetch;
+  dailyCapDefault?: number;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -61,6 +67,7 @@ async function issueSession(
     id: newId("ses"),
     userId: user.id,
     tokenHash: await sha256Hex(token),
+    keyEpoch: 0,
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + SESSION_DAYS * DAY_MS).toISOString(),
     revokedAt: null,
@@ -193,7 +200,11 @@ export function createApp(options: AppOptions = {}) {
 
   app.post("/auth/logout", async (c) => {
     const session = c.get("session");
-    if (session) await c.get("store").revokeSession(session.id);
+    const user = c.get("user");
+    if (session && user) {
+      await purgeByokForSession(options.kv ?? getKv(c.env), user, session).catch(() => {});
+      await c.get("store").revokeSession(session.id);
+    }
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     return c.json({ ok: true });
   });
@@ -201,6 +212,10 @@ export function createApp(options: AppOptions = {}) {
   app.post("/auth/logout-all", async (c) => {
     const user = c.get("user");
     if (!user) return c.json({ code: "unauthorized" }, 401);
+    const session = c.get("session");
+    if (session) {
+      await purgeByokForSession(options.kv ?? getKv(c.env), user, session).catch(() => {});
+    }
     await c.get("store").revokeAllSessions(user.id);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     return c.json({ ok: true });
@@ -234,6 +249,14 @@ export function createApp(options: AppOptions = {}) {
     await c.get("store").deleteUser(user.id);
     deleteCookie(c, SESSION_COOKIE, { path: "/" });
     return c.json({ ok: true });
+  });
+
+  registerAiRoutes(app, {
+    aiStore: options.aiStore,
+    kv: options.kv,
+    encryptionSecret: options.encryptionSecret,
+    fetchFn: options.aiFetchFn,
+    dailyCapDefault: options.dailyCapDefault,
   });
 
   return app;

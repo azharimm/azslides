@@ -9,8 +9,15 @@ export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatement;
 }
 
+export interface KvLike {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
 export interface ApiEnv {
   DB?: D1DatabaseLike;
+  KV?: KvLike;
   ENV?: string;
   SELF_HOST?: string;
   GOOGLE_CLIENT_ID?: string;
@@ -18,6 +25,9 @@ export interface ApiEnv {
   AUTH_REDIRECT_URI?: string;
   WEB_ORIGIN?: string;
   ALLOW_DEV_LOGIN?: string;
+  KEY_ENCRYPTION_SECRET?: string;
+  DAILY_FREE_CAP_UNITS?: string;
+  AI?: { run(model: string, inputs: Record<string, unknown>): Promise<unknown> };
 }
 
 export type UiLang = "en" | "id";
@@ -39,6 +49,8 @@ export interface SessionRecord {
   id: string;
   userId: string;
   tokenHash: string;
+  /** Bumped on Forget-key / logout-purge so stale BYOK cache entries die instantly. */
+  keyEpoch: number;
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
@@ -54,6 +66,13 @@ export interface UserStore {
   findSessionByTokenHash(hash: string): Promise<SessionRecord | null>;
   revokeSession(id: string): Promise<void>;
   revokeAllSessions(userId: string): Promise<void>;
+  bumpKeyEpoch(sessionId: string): Promise<number>;
+}
+
+export interface ApiVariables {
+  store: UserStore;
+  user?: UserRecord;
+  session?: SessionRecord;
 }
 
 export const SESSION_COOKIE = "azslides_session";

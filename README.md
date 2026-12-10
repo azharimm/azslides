@@ -8,7 +8,7 @@ Licence: MIT.
 
 ## Status
 
-**Phase 2 done** (see `docs/DEV_PLAN_AzSlides.md` for the full plan):
+**Phase 3 done** (see `docs/DEV_PLAN_AzSlides.md` for the full plan):
 
 - Bun workspace monorepo: `apps/web`, `apps/api`, `packages/shared`, `packages/pptx`
 - Cloudflare Workers Free skeleton (`wrangler.jsonc`: D1 + KV + Queues + Cron, placeholder IDs for local dev)
@@ -34,6 +34,17 @@ Licence: MIT.
   as decorative slide backgrounds (`bun run golden && bun run validate:golden`)
 - Web `/preview` harness: template/deck switching, slide picker, overflow
   detection after fonts load, and lazy-loaded browser PPTX download
+- Six LLM provider adapters (OpenAI, Anthropic, Google, DeepSeek, Workers AI,
+  OpenAI-compatible) with timeouts and mapped errors
+  (`rejected|billing|model|rate|timeout|expired|invalid|config`); structured
+  outline/deck/slide generation treats user text as data and auto-repairs
+  invalid JSON exactly once
+- BYOK: AES-GCM-encrypted keys cached in KV per user+session+key-epoch with
+  a sliding 12h idle TTL; test/activate/status/forget endpoints; purged on
+  logout; the key never appears in responses, logs, or storage plaintext
+- Atomic free-credit ledger (`available|reserved|used`) with idempotency
+  keys, a global daily cap, and KV rate limiting; Settings tabs for
+  Provider (6-card grid + Forget-key confirmation) and Usage
 
 ## Develop
 
@@ -55,6 +66,10 @@ Google sign-in needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and
 `AUTH_REDIRECT_URI` (the API callback URL) in the environment. Until they
 are set, `GET /auth/google` returns `503 auth_not_configured` and local
 development uses the dev-login button instead.
+
+BYOK encryption needs `KEY_ENCRYPTION_SECRET` in the environment (the local
+Bun dev server falls back to a clearly-marked dev-only secret). The daily
+free-generation cap is `DAILY_FREE_CAP_UNITS` (default 200).
 
 ## Roadmap
 

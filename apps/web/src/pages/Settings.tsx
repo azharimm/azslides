@@ -1,15 +1,20 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { apiDeleteAccount, apiLogoutAll, apiPatchSettings } from "../api.ts";
+import { ProviderSettings } from "../components/ProviderSettings.tsx";
+import { UsagePanel } from "../components/UsagePanel.tsx";
 import { type Lang, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
 export function SettingsPage() {
   const { lang, deckLang, setLang, setDeckLang, user, setUser } = useSession();
   const navigate = useNavigate();
+  const tabParam = new URLSearchParams(window.location.search).get("tab");
   const initialTab =
-    new URLSearchParams(window.location.search).get("tab") === "privacy" ? "privacy" : "account";
-  const [tab, setTab] = useState<"account" | "privacy">(initialTab);
+    tabParam === "privacy" || tabParam === "provider" || tabParam === "usage"
+      ? tabParam
+      : "account";
+  const [tab, setTab] = useState<"account" | "privacy" | "provider" | "usage">(initialTab);
   const [saved, setSaved] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -51,7 +56,7 @@ export function SettingsPage() {
     }
   };
 
-  const tabBtn = (value: "account" | "privacy", label: string) => (
+  const tabBtn = (value: "account" | "privacy" | "provider" | "usage", label: string) => (
     <button
       type="button"
       onClick={() => setTab(value)}
@@ -83,12 +88,22 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-extrabold">{t(lang, "nav.settings")}</h1>
-      <div className="mt-5 flex gap-2">
+      <div className="mt-5 flex flex-wrap gap-2">
         {tabBtn("account", t(lang, "settings.account"))}
+        {tabBtn("provider", t(lang, "provider.title"))}
+        {tabBtn("usage", t(lang, "usage.title"))}
         {tabBtn("privacy", t(lang, "settings.privacy"))}
       </div>
 
-      {tab === "account" ? (
+      {tab === "provider" ? (
+        <div className="mt-5">
+          <ProviderSettings />
+        </div>
+      ) : tab === "usage" ? (
+        <div className="mt-5">
+          <UsagePanel />
+        </div>
+      ) : tab === "account" ? (
         <div className="mt-5 grid gap-5">
           <section className="card p-6">
             <h2 className="font-extrabold">{t(lang, "settings.googleAccount")}</h2>

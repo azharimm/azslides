@@ -97,6 +97,19 @@ export const deckSchema = z
     }
   });
 
+export const outlineSchema = z.object({
+  slides: z
+    .array(
+      z.object({
+        t: z.string().min(1).max(200),
+        purpose: z.string().max(400).optional(),
+      }),
+    )
+    .min(1)
+    .max(LIMITS.maxSlides),
+});
+export type Outline = z.infer<typeof outlineSchema>;
+
 export type SlideBlock = z.infer<typeof slideSchema>;
 export type DeckDocument = z.infer<typeof deckSchema>;
 export { SAMPLE_DECK_EN, SAMPLE_DECK_ID } from "./fixtures.ts";
