@@ -1,0 +1,12 @@
+{
+  "name": "@azslides/web",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/dev.ts"
+  },
+  "dependencies": {
+    "@azslides/shared": "workspace:*"
+  }
+}

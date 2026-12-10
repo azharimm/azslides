@@ -1,0 +1,14 @@
+{
+  "name": "@azslides/api",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/dev.ts",
+    "dev:wrangler": "wrangler dev"
+  },
+  "dependencies": {
+    "@azslides/shared": "workspace:*",
+    "hono": "^4.6.0"
+  }
+}

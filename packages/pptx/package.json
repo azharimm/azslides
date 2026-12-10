@@ -1,0 +1,17 @@
+{
+  "name": "@azslides/pptx",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "spike": "bun run scripts/spike.ts",
+    "validate:spike": "python3 scripts/validate_spike.py"
+  },
+  "dependencies": {
+    "@azslides/shared": "workspace:*",
+    "pptxgenjs": "4.0.1"
+  }
+}

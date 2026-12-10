@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+output/
+dist/
+*.pptx
+.env
+.env.*
+!.env.example

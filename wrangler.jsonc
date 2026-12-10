@@ -1,0 +1,34 @@
+{
+  // AzSlides API — Cloudflare Workers Free (Phase 0 skeleton).
+  // Placeholder IDs work for local `wrangler dev`; replace with real
+  // D1/KV/Queue IDs before any deploy (npm run deploy phase will do this).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "azslides-api",
+  "main": "apps/api/src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": true,
+  "vars": {
+    "ENV": "development",
+    "SELF_HOST": "false"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "azslides",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "apps/api/db/migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "queues": {
+    "producers": [{ "binding": "AI_JOBS", "queue": "azslides-ai-jobs" }]
+  },
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  }
+}
