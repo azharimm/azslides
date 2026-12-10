@@ -116,6 +116,18 @@ const en = {
   "common.loading": "Loading…",
   "common.save": "Save",
   "common.retry": "Try again",
+
+  "preview.title": "Deck preview & PPTX export (Phase 2 harness)",
+  "preview.body":
+    "Pick a template and slide. This is the Phase 2 test bench: preview parity and native editable PPTX export from the same structured deck.",
+  "preview.download": "Download PPTX",
+  "preview.generating": "Preparing…",
+  "preview.failed": "Export failed. Your deck is unchanged; please try again.",
+  "preview.overflowCount": "{n} slide(s) overflow the slide area",
+  "preview.note":
+    "Generated locally in your browser. Text, code, diagrams, and speaker notes stay editable. Install Plus Jakarta Sans and JetBrains Mono for the closest font match.",
+  "preview.prev": "Previous",
+  "preview.next": "Next",
 };
 
 export type StringKey = keyof typeof en;
@@ -237,6 +249,18 @@ const id: Record<StringKey, string> = {
   "common.loading": "Memuat…",
   "common.save": "Simpan",
   "common.retry": "Coba lagi",
+
+  "preview.title": "Preview deck & ekspor PPTX (harness Phase 2)",
+  "preview.body":
+    "Pilih template dan slide. Ini bangku uji Phase 2: paritas preview dan ekspor PPTX native yang bisa diedit dari deck terstruktur yang sama.",
+  "preview.download": "Unduh PPTX",
+  "preview.generating": "Menyiapkan…",
+  "preview.failed": "Ekspor gagal. Deck kamu tidak berubah; silakan coba lagi.",
+  "preview.overflowCount": "{n} slide meluber dari area slide",
+  "preview.note":
+    "Dibuat lokal di browser kamu. Teks, kode, diagram, dan catatan pembicara tetap bisa diedit. Pasang Plus Jakarta Sans dan JetBrains Mono agar font paling mirip.",
+  "preview.prev": "Sebelumnya",
+  "preview.next": "Berikutnya",
 };
 
 export const STRINGS: Record<Lang, Record<StringKey, string>> = { en, id };

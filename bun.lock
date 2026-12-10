@@ -21,6 +21,7 @@
     "apps/web": {
       "name": "@azslides/web",
       "dependencies": {
+        "@azslides/pptx": "workspace:*",
         "@azslides/shared": "workspace:*",
         "@tanstack/react-router": "^1.171.0",
         "lucide-react": "^1.89.0",

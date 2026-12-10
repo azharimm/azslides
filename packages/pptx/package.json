@@ -4,11 +4,14 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./src/assets/*": "./src/assets/*"
   },
   "scripts": {
     "spike": "bun run scripts/spike.ts",
-    "validate:spike": "python3 scripts/validate_spike.py"
+    "validate:spike": "python3 scripts/validate_spike.py",
+    "golden": "bun run scripts/golden.ts",
+    "validate:golden": "python3 scripts/validate_golden.py"
   },
   "dependencies": {
     "@azslides/shared": "workspace:*",

@@ -8,7 +8,7 @@ Licence: MIT.
 
 ## Status
 
-**Phase 1 done** (see `docs/DEV_PLAN_AzSlides.md` for the full plan):
+**Phase 2 done** (see `docs/DEV_PLAN_AzSlides.md` for the full plan):
 
 - Bun workspace monorepo: `apps/web`, `apps/api`, `packages/shared`, `packages/pptx`
 - Cloudflare Workers Free skeleton (`wrangler.jsonc`: D1 + KV + Queues + Cron, placeholder IDs for local dev)
@@ -24,6 +24,16 @@ Licence: MIT.
   logout, logout-everywhere, settings patch, account deletion.
   D1 migration in `apps/api/db/migrations/0001_auth.sql`; local dev falls
   back to an in-memory store and supports a gated dev-login button
+- Full PPTX engine for all 5 templates x 7 layouts: per-theme decorations
+  (Minimal accent bar/circles, Technical `>` kicker + code window dots +
+  grid/glow background image, Editorial rules/square shapes/corner triangle,
+  Lesson top strip/badge/numbered bullets/dashed code, Pitch gradient
+  background image), adaptive font sizes, shared code tokenizer
+- Golden set validated: ID+EN sample decks x 5 templates open as 8-slide
+  16:9 PPTX with editable text/code/diagrams and speaker notes; images only
+  as decorative slide backgrounds (`bun run golden && bun run validate:golden`)
+- Web `/preview` harness: template/deck switching, slide picker, overflow
+  detection after fonts load, and lazy-loaded browser PPTX download
 
 ## Develop
 
@@ -36,6 +46,8 @@ bun run typecheck
 bun run lint
 bun run spike              # writes output/<slug>-minimal-spike.pptx
 bun run validate:spike     # structural checks on the spike file
+bun run golden             # build ID+EN sample decks x 5 templates to output/golden/
+bun run validate:golden    # structural checks on all 10 golden files
 bun run --cwd apps/web build   # production web build to apps/web/dist
 ```
 

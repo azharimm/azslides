@@ -1,4 +1,5 @@
-import type { TemplateId } from "@azslides/shared";
+import { type TemplateId, tokenizeCode } from "@azslides/shared";
+import { useEffect, useRef, useState } from "react";
 
 export interface PreviewSlide {
   ly: "cover" | "bullets" | "two" | "code" | "diagram" | "quote" | "end";
@@ -24,19 +25,72 @@ const ul = (items: string[]) => (
   </ul>
 );
 
-/** Static Phase 1 preview renderer (full SlideFrame lands in Phase 2). */
+function CodeBlock({ code }: { code: string }) {
+  return (
+    <div className="sl-code">
+      {tokenizeCode(code).map((line, li) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static token list, order never changes
+        <div key={li}>
+          {line.map((tok, ti) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static token list, order never changes
+            <span key={ti} className={`tok-${tok.kind === "plain" ? "p" : tok.kind[0]}`}>
+              {tok.text}
+            </span>
+          ))}
+          {line.length === 1 && line[0]?.text === " " ? " " : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Slide renderer shared by landing/templates/preview.
+ * Phase 2 adds real overflow detection: after fonts load, body content
+ * taller than its box (scrollHeight > clientHeight + 2) is flagged (F07).
+ */
 export function SlidePreview({
   slide,
   theme,
   n = 1,
   total = 1,
+  onOverflow,
+  showOverflowBadge = false,
 }: {
   slide: PreviewSlide;
   theme: TemplateId;
   n?: number;
   total?: number;
+  onOverflow?: (overflow: boolean) => void;
+  showOverflowBadge?: boolean;
 }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const onOverflowRef = useRef(onOverflow);
+  onOverflowRef.current = onOverflow;
+  const [overflow, setOverflow] = useState(false);
   const s = slide;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the slide object changes
+  useEffect(() => {
+    let cancelled = false;
+    const measure = () => {
+      const el = bodyRef.current;
+      if (!el || cancelled) return;
+      const over = el.scrollHeight > el.clientHeight + 2;
+      setOverflow(over);
+      onOverflowRef.current?.(over);
+    };
+    const t = requestAnimationFrame(measure);
+    if (document.fonts?.ready) void document.fonts.ready.then(measure);
+    const ro = bodyRef.current ? new ResizeObserver(measure) : null;
+    if (bodyRef.current && ro) ro.observe(bodyRef.current);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(t);
+      ro?.disconnect();
+    };
+  }, [s]);
+
   let body: React.ReactNode = null;
   if (s.ly === "cover" || s.ly === "end") {
     body = s.sub ? <p className="sl-sub">{s.sub}</p> : null;
@@ -59,7 +113,7 @@ export function SlidePreview({
       </div>
     );
   } else if (s.ly === "code") {
-    body = <div className="sl-code">{s.code ?? ""}</div>;
+    body = <CodeBlock code={s.code ?? ""} />;
   } else if (s.ly === "diagram") {
     body = (
       <>
@@ -91,10 +145,22 @@ export function SlidePreview({
   return (
     <div className={`sl th-${theme} ly-${s.ly}`} role="img" aria-label={s.t}>
       <div className="sl-in">
-        {s.kick ? <div className="sl-kick">{s.kick}</div> : null}
+        {s.kick ? (
+          <div className="sl-kick">
+            {theme === "lesson" && s.ly !== "cover" && s.ly !== "end" ? (
+              <span className="lnb">{n}</span>
+            ) : null}
+            {theme === "technical" ? <span style={{ color: "#a78bfa" }}>&gt; </span> : null}
+            {s.kick}
+          </div>
+        ) : null}
         <h3 className="sl-t">{s.t}</h3>
-        <div className="sl-body">{body}</div>
+        <div className="sl-body" ref={bodyRef}>
+          {body}
+        </div>
       </div>
+      {overflow ? <div className="sl-ovf" aria-hidden="true" /> : null}
+      {showOverflowBadge && overflow ? <div className="sl-ovf-badge">⚠ overflow</div> : null}
       {s.ly !== "cover" ? (
         <div className="sl-pg">
           {n} / {total}

@@ -55,13 +55,49 @@ export const slideSchema = z.discriminatedUnion("ly", [
   z.object({ ...base, ly: z.literal("end"), sub: z.string().max(300).optional() }),
 ]);
 
-export const deckSchema = z.object({
-  title: z.string().min(1).max(200),
-  dlang: z.enum(["en", "id"]),
-  template: z.enum(TEMPLATES),
-  layoutMode: z.enum(["auto", "manual"]),
-  slides: z.array(slideSchema).min(LIMITS.minSlides).max(LIMITS.maxSlides),
-});
+export const deckSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    dlang: z.enum(["en", "id"]),
+    template: z.enum(TEMPLATES),
+    layoutMode: z.enum(["auto", "manual"]),
+    slides: z.array(slideSchema).min(LIMITS.minSlides).max(LIMITS.maxSlides),
+  })
+  .superRefine((deck, ctx) => {
+    // Slide text is data, never markup: reject script-like content in
+    // prose fields. Code blocks are exempt — code is rendered as inert
+    // textbox runs in preview and PPTX, never executed.
+    const prose = (v: unknown): string[] =>
+      typeof v === "string"
+        ? [v]
+        : Array.isArray(v)
+          ? v.flatMap(prose)
+          : v && typeof v === "object"
+            ? Object.entries(v as Record<string, unknown>)
+                .filter(([k]) => k !== "code")
+                .flatMap(([, val]) => prose(val))
+            : [];
+    for (const text of prose(deck)) {
+      if (/<\s*script/i.test(text) || /javascript\s*:/i.test(text)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Slide text must not contain script markup or javascript: URLs",
+        });
+        return;
+      }
+    }
+    for (const s of deck.slides) {
+      if (s.ly === "code" && s.code.split("\n").length > 24) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Code slide exceeds 24 lines",
+        });
+        return;
+      }
+    }
+  });
 
 export type SlideBlock = z.infer<typeof slideSchema>;
 export type DeckDocument = z.infer<typeof deckSchema>;
+export { SAMPLE_DECK_EN, SAMPLE_DECK_ID } from "./fixtures.ts";
+export { type CodeToken, type CodeTokenKind, tokenizeCode, tokenizeLine } from "./highlight.ts";

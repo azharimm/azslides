@@ -468,3 +468,168 @@ body {
 .th-pitch .sl-edge i {
   background: #fde68a;
 }
+
+/* Code token colors per theme (shared tokenizer kinds: k/s/c/f/p) */
+.th-minimal .tok-k {
+  color: #7c3aed;
+  font-weight: 700;
+}
+.th-minimal .tok-s {
+  color: #0f766e;
+}
+.th-minimal .tok-c {
+  color: #a1a1aa;
+  font-style: italic;
+}
+.th-minimal .tok-f {
+  color: #1d4ed8;
+}
+.th-technical .tok-k {
+  color: #c4b5fd;
+  font-weight: 700;
+}
+.th-technical .tok-s {
+  color: #5eead4;
+}
+.th-technical .tok-c {
+  color: #6b7394;
+  font-style: italic;
+}
+.th-technical .tok-f {
+  color: #93c5fd;
+}
+.th-editorial .tok-k {
+  color: #ffd84d;
+  font-weight: 700;
+}
+.th-editorial .tok-s {
+  color: #9be7c4;
+}
+.th-editorial .tok-c {
+  color: #8a8a8a;
+  font-style: italic;
+}
+.th-editorial .tok-f {
+  color: #fff;
+}
+.th-lesson .tok-k {
+  color: #c2410c;
+  font-weight: 700;
+}
+.th-lesson .tok-s {
+  color: #15803d;
+}
+.th-lesson .tok-c {
+  color: #a8957c;
+  font-style: italic;
+}
+.th-lesson .tok-f {
+  color: #7c3aed;
+}
+.th-pitch .tok-k {
+  color: #fde68a;
+  font-weight: 700;
+}
+.th-pitch .tok-s {
+  color: #a7f3d0;
+}
+.th-pitch .tok-c {
+  color: #c4b5fd;
+  font-style: italic;
+}
+.th-pitch .tok-f {
+  color: #fbcfe8;
+}
+
+/* Theme decorations mirroring the PPTX engine */
+.th-technical {
+  background-image:
+    linear-gradient(rgba(148, 163, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 255, 0.07) 1px, transparent 1px);
+  background-size: 4cqw 4cqw;
+}
+.th-minimal::before {
+  content: "";
+  position: absolute;
+  right: -6cqw;
+  top: -6cqw;
+  width: 26cqw;
+  height: 26cqw;
+  border-radius: 50%;
+  border: 0.3cqw solid #ede9fe;
+}
+.th-minimal::after {
+  content: "";
+  position: absolute;
+  right: 5cqw;
+  bottom: 5cqw;
+  width: 2cqw;
+  height: 2cqw;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+.th-editorial::before {
+  content: "";
+  position: absolute;
+  left: 7cqw;
+  right: 7cqw;
+  top: 5cqw;
+  height: 0.45cqw;
+  background: #111;
+}
+.th-editorial::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18cqw;
+  height: 18cqw;
+  background: #111;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.th-lesson::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  height: 1.2cqw;
+  background: repeating-linear-gradient(
+    90deg,
+    #ea580c 0 8cqw,
+    #f59e0b 8cqw 16cqw,
+    #fde3c8 16cqw 24cqw
+  );
+}
+.sl-kick .lnb {
+  display: inline-grid;
+  place-items: center;
+  width: 3.4cqw;
+  height: 3.4cqw;
+  border-radius: 50%;
+  background: #ea580c;
+  color: #fff;
+  font-size: 1.6cqw;
+  margin-right: 1cqw;
+  vertical-align: middle;
+}
+.sl-ovf {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 22%;
+  background: linear-gradient(transparent, rgba(220, 38, 38, 0.22));
+  border-bottom: 3px solid #dc2626;
+  pointer-events: none;
+}
+.sl-ovf-badge {
+  position: absolute;
+  top: 2cqw;
+  right: 2cqw;
+  background: #dc2626;
+  color: #fff;
+  font:
+    700 1.5cqw "JetBrains Mono",
+    monospace;
+  padding: 0.6cqw 1.4cqw;
+  border-radius: 1cqw;
+}

@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "biome check .",
     "spike": "bun run packages/pptx/scripts/spike.ts",
-    "validate:spike": "python3 packages/pptx/scripts/validate_spike.py"
+    "validate:spike": "python3 packages/pptx/scripts/validate_spike.py",
+    "golden": "bun run packages/pptx/scripts/golden.ts",
+    "validate:golden": "python3 packages/pptx/scripts/validate_golden.py"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.0",

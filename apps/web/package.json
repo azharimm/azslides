@@ -9,6 +9,7 @@
     "preview": "vite preview --port 4173"
   },
   "dependencies": {
+    "@azslides/pptx": "workspace:*",
     "@azslides/shared": "workspace:*",
     "@tanstack/react-router": "^1.171.0",
     "lucide-react": "^1.89.0",

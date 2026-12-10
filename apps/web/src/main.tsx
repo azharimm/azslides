@@ -12,6 +12,7 @@ import { AuthPage } from "./pages/Auth.tsx";
 import { DashboardPage } from "./pages/Dashboard.tsx";
 import { LandingPage } from "./pages/Landing.tsx";
 import { OnboardingPage } from "./pages/Onboarding.tsx";
+import { PreviewPage } from "./pages/Preview.tsx";
 import { SettingsPage } from "./pages/Settings.tsx";
 import { TemplatesPage } from "./pages/Templates.tsx";
 import { SessionProvider } from "./session.tsx";
@@ -57,6 +58,11 @@ const settingsRoute = createRoute({
   path: "/settings",
   component: SettingsPage,
 });
+const previewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/preview",
+  component: PreviewPage,
+});
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -65,6 +71,7 @@ const routeTree = rootRoute.addChildren([
   onboardingRoute,
   dashboardRoute,
   settingsRoute,
+  previewRoute,
 ]);
 
 const router = createRouter({ routeTree });

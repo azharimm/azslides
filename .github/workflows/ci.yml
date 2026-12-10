@@ -25,3 +25,7 @@ jobs:
           bun run spike
           python3 -c "import pptx" 2>/dev/null || pip install python-pptx
           bun run validate:spike
+      - name: PPTX golden (5 templates x EN/ID)
+        run: |
+          bun run golden
+          bun run validate:golden

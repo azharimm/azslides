@@ -36,6 +36,33 @@ describe("shared schema", () => {
     const bad = { ...minimalDeck, slides: minimalDeck.slides.slice(0, 4) };
     expect(deckSchema.safeParse(bad).success).toBe(false);
   });
+
+  test("rejects script markup in prose but allows it as inert code text", () => {
+    const badTitle = {
+      ...minimalDeck,
+      slides: minimalDeck.slides.map((s, i) =>
+        i === 1 ? { ...s, t: "<script>alert(1)</script>" } : s,
+      ),
+    };
+    expect(deckSchema.safeParse(badTitle).success).toBe(false);
+    const okCode = {
+      ...minimalDeck,
+      slides: minimalDeck.slides.map((s) =>
+        s.ly === "code" ? { ...s, code: 'const x = "<div>ok</div>"' } : s,
+      ),
+    };
+    expect(deckSchema.safeParse(okCode).success).toBe(true);
+  });
+
+  test("rejects code slides over 24 lines", () => {
+    const bad = {
+      ...minimalDeck,
+      slides: minimalDeck.slides.map((s) =>
+        s.ly === "code" ? { ...s, code: Array(25).fill("x").join("\n") } : s,
+      ),
+    };
+    expect(deckSchema.safeParse(bad).success).toBe(false);
+  });
 });
 
 describe("pptx engine (spike)", () => {
@@ -50,6 +77,14 @@ describe("pptx engine (spike)", () => {
   test("sample deck (8 slides, all 7 layouts) builds", async () => {
     const bytes = await deckToPptxBytes(SAMPLE_DECK_ID);
     expect(bytes.length).toBeGreaterThan(50_000);
+  });
+
+  test("builds for all five templates", async () => {
+    for (const template of ["minimal", "technical", "editorial", "lesson", "pitch"] as const) {
+      const bytes = await deckToPptxBytes({ ...SAMPLE_DECK_ID, template });
+      expect(bytes.length).toBeGreaterThan(50_000);
+      expect(bytes[0]).toBe(0x50);
+    }
   });
 
   test("slugifyTitle sanitizes file names", () => {
