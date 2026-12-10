@@ -5,10 +5,12 @@ import {
   lazyRouteComponent,
   Outlet,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { Chrome } from "./components/Chrome.tsx";
+import { AppShell } from "./components/AppShell.tsx";
+import { MarketingChrome } from "./components/Chrome.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { LandingPage } from "./pages/Landing.tsx";
 import { OnboardingPage } from "./pages/Onboarding.tsx";
@@ -24,12 +26,33 @@ const NewDeckPage = lazyRouteComponent(() => import("./pages/NewDeck.tsx"), "New
 const PreviewPage = lazyRouteComponent(() => import("./pages/Preview.tsx"), "PreviewPage");
 const PresenterPage = lazyRouteComponent(() => import("./pages/Presenter.tsx"), "PresenterPage");
 
+function ShellSwitch() {
+  const pathname = useLocation({ select: (l) => l.pathname });
+  // Editor and presenter are chromeless stages (design): no nav, no footer.
+  if (pathname.startsWith("/deck/") || pathname.startsWith("/present/")) return <Outlet />;
+  // Signed-in app pages live in the sidebar shell (design shell.js).
+  if (
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/new") ||
+    pathname.startsWith("/settings")
+  ) {
+    return (
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    );
+  }
+  return (
+    <MarketingChrome>
+      <Outlet />
+    </MarketingChrome>
+  );
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <SessionProvider>
-      <Chrome>
-        <Outlet />
-      </Chrome>
+      <ShellSwitch />
     </SessionProvider>
   ),
 });

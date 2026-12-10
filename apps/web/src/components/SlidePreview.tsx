@@ -136,7 +136,10 @@ export function SlidePreview({
   } else if (s.ly === "quote") {
     body = (
       <blockquote className="sl-quote">
-        <p>“{s.quote}”</p>
+        <span className="qm" aria-hidden="true">
+          “
+        </span>
+        <p>{s.quote}</p>
         {s.by ? <footer>— {s.by}</footer> : null}
       </blockquote>
     );

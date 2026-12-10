@@ -3,26 +3,33 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { apiPatchSettings, fetchMe, type SessionUser } from "./api.ts";
 import { detectLang, type Lang } from "./i18n.ts";
 
-export type UiTheme = "light" | "dark";
+export type UiTheme = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
 
 function detectTheme(): UiTheme {
-  if (typeof document !== "undefined" && document.documentElement.classList.contains("dark")) {
-    return "dark";
-  }
   try {
     const saved = localStorage.getItem("azslides:theme");
-    if (saved === "dark" || saved === "light") return saved;
+    if (saved === "dark" || saved === "light" || saved === "system") return saved;
   } catch {
     /* ignore */
   }
+  return "system";
+}
+
+function resolveTheme(mode: UiTheme): ResolvedTheme {
+  if (mode === "dark") return "dark";
+  if (mode === "light") return "light";
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
+
+const NEXT_THEME: Record<UiTheme, UiTheme> = { light: "dark", dark: "system", system: "light" };
 
 interface SessionCtx {
   user: SessionUser | null;
   lang: Lang;
   deckLang: Lang;
   theme: UiTheme;
+  resolvedTheme: ResolvedTheme;
   setTheme: (t: UiTheme) => void;
   toggleTheme: () => void;
   setLang: (l: Lang) => void;
@@ -88,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setTheme = useCallback((next: UiTheme) => {
     setThemeState(next);
-    document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.classList.toggle("dark", resolveTheme(next) === "dark");
     try {
       localStorage.setItem("azslides:theme", next);
     } catch {
@@ -96,9 +103,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Cycle light -> dark -> system (design core.js), and follow OS changes in system mode.
   const toggleTheme = useCallback(() => {
-    setTheme(theme === "dark" ? "light" : "dark");
+    setTheme(NEXT_THEME[theme]);
   }, [setTheme, theme]);
+
+  useEffect(() => {
+    if (theme !== "system") return;
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const onChange = () => {
+      document.documentElement.classList.toggle("dark", mq.matches);
+      setThemeState("system");
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [theme]);
+
+  const resolvedTheme = resolveTheme(theme);
 
   return (
     <Ctx.Provider
@@ -107,6 +129,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         lang,
         deckLang,
         theme,
+        resolvedTheme,
         setTheme,
         toggleTheme,
         setLang,

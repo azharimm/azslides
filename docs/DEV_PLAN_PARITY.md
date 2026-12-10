@@ -108,7 +108,21 @@ RGB > 24/255. Angka ini adalah foto sebelum perbaikan (deviasi §8 ikut terhitun
 - **Acceptance:** semua 52 state ter-render live (atau tercatat sebagai blocker jelas),
   angka baseline tertulis di PR.
 
-### P1 — Fondasi komponen (1–1½ hari) — kerjakan pertama, semua halaman ikut naik
+### P1 — Fondasi komponen (1–1½ hari) — kerjakan pertama, semua halaman ikut naik ✅ SELESAI 10 Dec 2026
+
+Hasil P1: section "Parity 2 P1" di `styles.css` (port `components.css`: btn system,
+badge dot, kbd, label/hint/inwrap, note acts, tgl 3-state, scrim/modal, toasts, bar.ind,
+sk, rv, app shell, steps, tabs, menu, orb, soon-b; sisa `slides.css`: `.qm` quote +
+`.ly-quote` title + `.thumb-in`), `components/Logo.tsx` (SVG persis `brand/icon.svg`),
+favicon dari brand, `components/Icon.tsx` + `ThemeToggle.tsx` (Light→Dark→System) +
+`session.tsx` tema 3-state, `components/AppShell.tsx` (sidebar `shell.js`: kartu kredit
+5 state dari `/ai/usage`, chip key dari `/ai-key`, user, langsw+tema, Self-host guide
+Soon, mnav mobile), `Chrome.tsx` → MarketingChrome (nav kaca + scrolled), `main.tsx`
+chrome per rute (deck/present chromeless, dashboard/new/settings AppShell), `Reveal.tsx`.
+Verifikasi harness ulang (89 state): editor 28,9%→23,9%, settings provider 10,2%→9,1%,
+usage 6,5%→5,1%; dashboard/new-input sementara naik (24,3%→27,3% / 12,5%→13,8%) karena
+shell mendarat sebelum restrukturisasi isi halaman P4/P5 — tercatat disengaja.
+Reveal belum diterapkan ke section mana pun (masuk P2 bersama timing harness-nya).
 
 File design: `tokens.css` (sudah ~lengkap, tambah `--bg`), `components.css`, `core.js`, `shell.js`.
 File live: `styles.css` (pecah per halaman mengikuti nama file design), `components/Chrome.tsx`,
