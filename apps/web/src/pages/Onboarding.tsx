@@ -1,15 +1,22 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
 import { apiPatchSettings } from "../api.ts";
+import { Icon } from "../components/Icon.tsx";
+import { SlidePreview } from "../components/SlidePreview.tsx";
+import { AUTH_EN_SLIDES, AUTH_ID_SLIDES } from "../examples.ts";
 import { type Lang, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
-const PROVIDERS = ["OpenAI", "Anthropic", "Google", "DeepSeek", "Workers AI", "OpenAI-compatible"];
+type AiChoice = "free" | "key";
 
 export function OnboardingPage() {
   const { lang, setLang, deckLang, setDeckLang, user, setUser } = useSession();
   const navigate = useNavigate();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(1);
+  const [ai, setAi] = useState<AiChoice>("free");
+  const [busy, setBusy] = useState(false);
+
+  const browserL: Lang = (navigator.language || "en").toLowerCase().startsWith("id") ? "id" : "en";
 
   const persist = async (done: boolean) => {
     if (!user) return;
@@ -25,116 +32,196 @@ export function OnboardingPage() {
     }
   };
 
-  const next = () => {
-    if (step < 2) setStep(step + 1);
+  const chooseLang = (l: Lang) => {
+    setLang(l);
+    // New decks start with the interface language (design onboarding step 2).
+    setDeckLang(l);
   };
-  const finish = async () => {
+
+  const next = async () => {
+    if (step < 3) {
+      await persist(false);
+      setStep(step + 1);
+      return;
+    }
+    setBusy(true);
+    await persist(true);
+    await navigate({ to: ai === "key" ? "/settings" : "/new" });
+  };
+
+  const skip = async () => {
+    setBusy(true);
     await persist(true);
     await navigate({ to: "/dashboard" });
   };
 
-  const langSelect = (value: Lang, onChange: (l: Lang) => void, label: string) => (
-    <label className="block">
-      <span className="text-sm font-bold">{label}</span>
-      <select
-        className="field mt-1 w-full"
-        value={value}
-        onChange={(e) => onChange(e.target.value as Lang)}
-      >
-        <option value="en">English</option>
-        <option value="id">Bahasa Indonesia</option>
-      </select>
-    </label>
+  const steps = (
+    <div className="steps">
+      {[t(lang, "onb.stepInterface"), t(lang, "onb.stepLang"), t(lang, "onb.stepAi")].map(
+        (label, i) => (
+          <Fragment key={label}>
+            {i ? <span className="step-sep" /> : null}
+            <span className={`step ${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}`}>
+              <span className="n">{i + 1 < step ? <Icon name="check" size="sm" /> : i + 1}</span>
+              <span className="t">{label}</span>
+            </span>
+          </Fragment>
+        ),
+      )}
+    </div>
   );
 
+  const deckSlide = (lang === "en" ? AUTH_ID_SLIDES : AUTH_EN_SLIDES)[1];
+
+  const body =
+    step === 1 ? (
+      <>
+        <h1>{t(lang, "onb.step1Title")}</h1>
+        <p className="muted">{t(lang, "onb.step1Body")}</p>
+        <div className="opts">
+          {(["en", "id"] as Lang[]).map((l) => (
+            <button
+              key={l}
+              type="button"
+              className="opt"
+              aria-pressed={lang === l}
+              onClick={() => chooseLang(l)}
+            >
+              <span className="ok">
+                <Icon name="check" />
+              </span>
+              <span className="big">{l.toUpperCase()}</span>
+              <b>{l === "en" ? "English" : "Bahasa Indonesia"}</b>
+              <small>
+                {t(lang, l === "en" ? "onb.interfaceEn" : "onb.interfaceId")}
+                {l === browserL ? ` · ${t(lang, "onb.fromBrowser")}` : ""}
+              </small>
+            </button>
+          ))}
+        </div>
+      </>
+    ) : step === 2 ? (
+      <>
+        <h1>{t(lang, "onb.step2Title")}</h1>
+        <p className="muted">{t(lang, "onb.step2Body")}</p>
+        <div className="pair">
+          <div className="pc">
+            <div className="t">
+              <Icon name="languages" /> {t(lang, "onb.interface")} ·{" "}
+              <span className="badge lang">{lang.toUpperCase()}</span>
+            </div>
+            <div className="mock-ui">
+              <span>{t(lang, "onb.present")}</span>
+              <span>{t(lang, "onb.export")}</span>
+              <span>{t(lang, "onb.saved")}</span>
+            </div>
+          </div>
+          <div className="pc">
+            <div className="t">
+              <Icon name="presentation" /> {t(lang, "onb.presentation")} ·{" "}
+              <span className="badge lang">{lang === "en" ? "ID" : "EN"}</span>
+            </div>
+            <SlidePreview frame slide={deckSlide} theme="minimal" n={2} total={8} />
+          </div>
+        </div>
+        <div className="note info" style={{ marginTop: 16 }}>
+          <Icon name="info" />
+          <div>{t(lang, "onb.step2Note")}</div>
+        </div>
+      </>
+    ) : (
+      <>
+        <h1>{t(lang, "onb.step3Title")}</h1>
+        <p className="muted">{t(lang, "onb.step3Body")}</p>
+        <div className="opts">
+          <button
+            type="button"
+            className="opt"
+            aria-pressed={ai === "free"}
+            onClick={() => setAi("free")}
+          >
+            <span className="ok">
+              <Icon name="check" />
+            </span>
+            <span
+              className="pi"
+              style={{
+                background: "var(--spark-soft)",
+                color: "var(--spark)",
+                width: 40,
+                height: 40,
+              }}
+            >
+              <Icon name="sparkles" />
+            </span>
+            <b>{t(lang, "onb.freeTitle")}</b>
+            <small>{t(lang, "onb.freeBody")}</small>
+          </button>
+          <button
+            type="button"
+            className="opt"
+            aria-pressed={ai === "key"}
+            onClick={() => setAi("key")}
+          >
+            <span className="ok">
+              <Icon name="check" />
+            </span>
+            <span
+              className="pi"
+              style={{
+                background: "var(--accent-soft)",
+                color: "var(--accent)",
+                width: 40,
+                height: 40,
+              }}
+            >
+              <Icon name="key-round" />
+            </span>
+            <b>{t(lang, "onb.keyTitle")}</b>
+            <small>{t(lang, "onb.keyBody")}</small>
+          </button>
+        </div>
+        <div className="note" style={{ marginTop: 16 }}>
+          <Icon name="circle-check" />
+          <div>{t(lang, "onb.step3Note")}</div>
+        </div>
+      </>
+    );
+
+  const nextLabel =
+    step < 3
+      ? t(lang, "onboarding.next")
+      : ai === "key"
+        ? t(lang, "onb.addKey")
+        : t(lang, "onb.createFirst");
+
   return (
-    <div className="mx-auto max-w-xl px-4 py-14">
-      <p className="font-mono2 text-sm" style={{ color: "var(--ink-soft)" }}>
-        {t(lang, "onboarding.stepOf", { n: step + 1 })}
-      </p>
-      <div className="mt-2 flex gap-2" aria-hidden="true">
-        {[0, 1, 2].map((i) => (
-          <span
-            key={i}
-            className="h-1.5 flex-1 rounded-full"
-            style={{ background: i <= step ? "var(--accent)" : "var(--line-strong)" }}
-          />
-        ))}
-      </div>
-
-      <div className="card mt-6 p-7">
-        {step === 0 ? (
-          <>
-            <h1 className="text-2xl font-extrabold">{t(lang, "onboarding.langTitle")}</h1>
-            <p className="mt-2" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "onboarding.langBody")}
-            </p>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              {langSelect(lang, setLang, t(lang, "lang.ui"))}
-              {langSelect(deckLang, setDeckLang, t(lang, "lang.deck"))}
-            </div>
-          </>
-        ) : step === 1 ? (
-          <>
-            <h1 className="text-2xl font-extrabold">{t(lang, "onboarding.providerTitle")}</h1>
-            <p className="mt-2" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "onboarding.providerBody")}
-            </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              {PROVIDERS.map((p) => (
-                <span
-                  key={p}
-                  className="rounded-full px-3 py-1 text-sm font-semibold"
-                  style={{ background: "var(--accent-soft)", color: "var(--accent-ink)" }}
-                >
-                  {p}
-                </span>
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            <h1 className="text-2xl font-extrabold">{t(lang, "onboarding.readyTitle")}</h1>
-            <p className="mt-2" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "onboarding.readyBody")}
-            </p>
-          </>
-        )}
-
-        <div className="mt-7 flex items-center gap-3">
-          {step > 0 ? (
-            <button type="button" className="btn-ghost" onClick={() => setStep(step - 1)}>
+    <main className="ob" id="main">
+      <div className="ob-card card" id="ob" aria-live="polite">
+        {steps}
+        <div className="ob-body">{body}</div>
+        <div className="ob-ft">
+          {step > 1 ? (
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={busy}
+              onClick={() => setStep(step - 1)}
+            >
+              <Icon name="arrow-left" />
               {t(lang, "onboarding.back")}
             </button>
           ) : (
-            <button type="button" className="btn-ghost" onClick={() => void finish()}>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => void skip()}>
               {t(lang, "onboarding.skip")}
             </button>
           )}
-          <span className="ml-auto flex gap-3">
-            {step < 2 ? (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={async () => {
-                  await persist(false);
-                  next();
-                }}
-              >
-                {step === 0 ? t(lang, "onboarding.save") : t(lang, "onboarding.next")}
-              </button>
-            ) : user ? (
-              <button type="button" className="btn-primary" onClick={() => void finish()}>
-                {t(lang, "onboarding.finish")}
-              </button>
-            ) : (
-              <Link to="/auth" className="btn-primary">
-                {t(lang, "nav.signIn")}
-              </Link>
-            )}
-          </span>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void next()}>
+            {nextLabel}
+            <Icon name="arrow-right" />
+          </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

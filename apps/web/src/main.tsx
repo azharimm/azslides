@@ -2,6 +2,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   lazyRouteComponent,
   Outlet,
   RouterProvider,
@@ -11,6 +12,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppShell } from "./components/AppShell.tsx";
 import { MarketingChrome } from "./components/Chrome.tsx";
+import { Wordmark } from "./components/Logo.tsx";
+import { LangSwitch, ThemeToggle } from "./components/ThemeToggle.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { LandingPage } from "./pages/Landing.tsx";
 import { OnboardingPage } from "./pages/Onboarding.tsx";
@@ -26,12 +29,34 @@ const NewDeckPage = lazyRouteComponent(() => import("./pages/NewDeck.tsx"), "New
 const PreviewPage = lazyRouteComponent(() => import("./pages/Preview.tsx"), "PreviewPage");
 const PresenterPage = lazyRouteComponent(() => import("./pages/Presenter.tsx"), "PresenterPage");
 
+function MiniChrome({ langSwitch = false }: { langSwitch?: boolean }) {
+  return (
+    <div className="min-h-screen flex flex-col">
+      <header className="nav solid">
+        <div className="nav-in">
+          <Link className="brand" to="/" aria-label="AzSlides">
+            <Wordmark />
+          </Link>
+          <nav className="nav-links">
+            {langSwitch ? <LangSwitch /> : null}
+            <ThemeToggle />
+          </nav>
+        </div>
+      </header>
+      <Outlet />
+    </div>
+  );
+}
+
 function ShellSwitch() {
   const pathname = useLocation({ select: (l) => l.pathname });
   // Editor and presenter are chromeless stages (design): no nav, no footer.
   if (pathname.startsWith("/deck/") || pathname.startsWith("/present")) return <Outlet />;
   // Templates is a standalone showcase with its own brand header (design templates.html).
   if (pathname.startsWith("/templates")) return <Outlet />;
+  // Auth and onboarding use the design mini header (brand + lang switch + theme only).
+  if (pathname.startsWith("/auth")) return <MiniChrome langSwitch />;
+  if (pathname.startsWith("/onboarding")) return <MiniChrome />;
   // Signed-in app pages live in the sidebar shell (design shell.js).
   if (
     pathname.startsWith("/dashboard") ||

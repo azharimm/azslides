@@ -129,6 +129,27 @@ const en = {
   "auth.before4B": "Until you delete the deck. Decks are private to your account.",
   "auth.devLogin": "Dev login (local only)",
   "auth.backHome": "Back to home",
+  "auth.googleBody":
+    "AzSlides uses your Google account. There is no separate password to remember.",
+  "auth.policyGoogle":
+    "By continuing, you agree to the terms and privacy notice. Your first AI presentation is free; after that, AI uses your own API key. Free use is limited to 20 decks and 100 MiB per account.",
+  "auth.redirectingBody": "You'll choose your Google account there, then come back to AzSlides.",
+  "auth.cancel": "Cancel",
+  "auth.cancelledTitle": "Sign-in cancelled",
+  "auth.cancelledBody":
+    "You closed the Google window before finishing. Nothing was created or changed.",
+  "auth.errorTitle": "Couldn't sign you in",
+  "auth.errorBody": "Google couldn't complete the sign-in. Check your connection and try again.",
+  "auth.googleRetry": "Try again with Google",
+  "auth.blockedTitle": "This account is blocked",
+  "auth.blockedBodyPre": "The Google account",
+  "auth.blockedBodyPost":
+    "can't be used with AzSlides. If you think this is a mistake, contact support.",
+  "auth.createdTitle": "Account created",
+  "auth.createdBodyPre": "You're signed in with Google as",
+  "auth.createdBodyPost":
+    "Your free AI presentation is ready. Let's set up a couple of preferences first.",
+  "auth.createdCta": "Continue to setup",
 
   "onboarding.stepOf": "Step {n} of 3",
   "onboarding.skip": "Skip for now",
@@ -145,6 +166,37 @@ const en = {
   "onboarding.readyBody":
     "Create a presentation from a topic or your notes, review the outline, then present or export an editable PPTX.",
   "onboarding.save": "Save and continue",
+
+  "onb.stepInterface": "Interface",
+  "onb.stepLang": "Slide language",
+  "onb.stepAi": "AI & costs",
+  "onb.step1Title": "Which language should AzSlides speak?",
+  "onb.step1Body":
+    "This is the interface language: menus, statuses, errors and emails. We picked it from your browser; you can change it anytime in Settings.",
+  "onb.interfaceEn": "Interface in English",
+  "onb.interfaceId": "Interface in Indonesian",
+  "onb.fromBrowser": "from your browser",
+  "onb.step2Title": "Your slides can use a different language",
+  "onb.step2Body":
+    "Each deck has its own presentation language. New decks start with your interface language, and you can switch it before generating. The outline, content, speaker notes and AI revisions follow the deck.",
+  "onb.interface": "Interface",
+  "onb.presentation": "Presentation",
+  "onb.present": "Present",
+  "onb.export": "Export",
+  "onb.saved": "Saved",
+  "onb.step2Note":
+    "Switching the interface later never translates your decks. Translating a finished deck isn't available yet — duplicate the input and create a new deck instead.",
+  "onb.step3Title": "How AI works here",
+  "onb.step3Body":
+    "Your first AI presentation is on us. After that, AI features use your own API key and your provider bills you directly.",
+  "onb.freeTitle": "Start with my free presentation",
+  "onb.freeBody": "Up to 12,000 characters, 5–10 slides. You'll add a key later for more AI.",
+  "onb.keyTitle": "Use my own API key now",
+  "onb.keyBody":
+    "A key from OpenAI, Anthropic, Google, DeepSeek, Workers AI (Cloudflare) or an OpenAI-compatible endpoint. Jobs run on your key won't use the free credit.",
+  "onb.step3Note": "Always free: manual editing, presenting, and PDF / source downloads.",
+  "onb.addKey": "Add API key",
+  "onb.createFirst": "Create my first presentation",
 
   "settings.account": "Account",
   "settings.privacy": "Privacy & data",
@@ -681,6 +733,27 @@ const id: Record<StringKey, string> = {
   "auth.before4B": "Sampai kamu menghapus deck. Deck bersifat privat untuk akunmu.",
   "auth.devLogin": "Masuk dev (lokal saja)",
   "auth.backHome": "Kembali ke beranda",
+  "auth.googleBody":
+    "AzSlides memakai akun Google-mu. Tidak ada password terpisah yang perlu diingat.",
+  "auth.policyGoogle":
+    "Dengan melanjutkan, kamu menyetujui ketentuan dan pemberitahuan privasi. Presentasi AI pertamamu gratis; setelah itu, AI memakai API key milikmu. Pemakaian gratis dibatasi 20 deck dan 100 MiB per akun.",
+  "auth.redirectingBody": "Kamu akan memilih akun Google di sana, lalu kembali ke AzSlides.",
+  "auth.cancel": "Batalkan",
+  "auth.cancelledTitle": "Login dibatalkan",
+  "auth.cancelledBody":
+    "Kamu menutup jendela Google sebelum selesai. Tidak ada akun yang dibuat atau diubah.",
+  "auth.errorTitle": "Tidak bisa masuk",
+  "auth.errorBody":
+    "Google tidak bisa menyelesaikan proses masuk. Periksa koneksimu lalu coba lagi.",
+  "auth.googleRetry": "Coba lagi dengan Google",
+  "auth.blockedTitle": "Akun ini diblokir",
+  "auth.blockedBodyPre": "Akun Google",
+  "auth.blockedBodyPost":
+    "tidak bisa dipakai di AzSlides. Jika menurutmu ini keliru, hubungi dukungan.",
+  "auth.createdTitle": "Akun dibuat",
+  "auth.createdBodyPre": "Kamu masuk dengan Google sebagai",
+  "auth.createdBodyPost": "Presentasi AI gratismu siap. Kita atur beberapa preferensi dulu.",
+  "auth.createdCta": "Lanjut ke pengaturan",
 
   "onboarding.stepOf": "Langkah {n} dari 3",
   "onboarding.skip": "Lewati dulu",
@@ -697,6 +770,37 @@ const id: Record<StringKey, string> = {
   "onboarding.readyBody":
     "Buat presentasi dari topik atau catatanmu, tinjau kerangkanya, lalu presentasikan atau ekspor PPTX yang bisa diedit.",
   "onboarding.save": "Simpan dan lanjutkan",
+
+  "onb.stepInterface": "Antarmuka",
+  "onb.stepLang": "Bahasa slide",
+  "onb.stepAi": "AI & biaya",
+  "onb.step1Title": "AzSlides pakai bahasa apa?",
+  "onb.step1Body":
+    "Ini bahasa antarmuka: menu, status, error, dan email. Kami pilih dari browser-mu; bisa diganti kapan saja di Pengaturan.",
+  "onb.interfaceEn": "Antarmuka dalam English",
+  "onb.interfaceId": "Antarmuka dalam Bahasa Indonesia",
+  "onb.fromBrowser": "dari browser-mu",
+  "onb.step2Title": "Slide-mu bisa memakai bahasa lain",
+  "onb.step2Body":
+    "Setiap deck punya bahasa presentasinya sendiri. Deck baru dimulai dengan bahasa antarmukamu, dan bisa diganti sebelum generate. Kerangka, isi, catatan pembicara, dan revisi AI mengikuti deck.",
+  "onb.interface": "Antarmuka",
+  "onb.presentation": "Presentasi",
+  "onb.present": "Presentasikan",
+  "onb.export": "Ekspor",
+  "onb.saved": "Tersimpan",
+  "onb.step2Note":
+    "Mengganti antarmuka nanti tidak pernah menerjemahkan deck. Menerjemahkan deck yang sudah jadi belum tersedia — duplikat input dan buat deck baru.",
+  "onb.step3Title": "Cara kerja AI di sini",
+  "onb.step3Body":
+    "Presentasi AI pertamamu gratis dari kami. Setelah itu, fitur AI memakai API key milikmu dan penyedia menagihmu langsung.",
+  "onb.freeTitle": "Mulai dengan presentasi gratis",
+  "onb.freeBody": "Maks. 12.000 karakter, 5–10 slide. Tambah key nanti untuk AI berikutnya.",
+  "onb.keyTitle": "Pakai API key sendiri sekarang",
+  "onb.keyBody":
+    "Key dari OpenAI, Anthropic, Google, DeepSeek, Workers AI (Cloudflare), atau endpoint kompatibel OpenAI. Pekerjaan dengan key-mu tidak memakai jatah gratis.",
+  "onb.step3Note": "Selalu gratis: edit manual, presentasi, dan unduh PDF / sumber.",
+  "onb.addKey": "Tambah API key",
+  "onb.createFirst": "Buat presentasi pertamaku",
 
   "settings.account": "Akun",
   "settings.privacy": "Privasi & data",

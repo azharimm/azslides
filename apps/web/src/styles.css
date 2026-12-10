@@ -3965,3 +3965,522 @@ a.brand {
     display: none;
   }
 }
+
+/* ==========================================================================
+   P3 (Auth + Onboarding) — ported 1:1 from azslides-design src/auth.css and
+   src/onboarding.css so the auth-* and onb-* states match the design shots.
+   Onboarding's afIn keyframe is renamed obIn (auth keeps afIn/translateY).
+   ========================================================================== */
+
+.af-card {
+  width: min(440px, 100%);
+  padding: 30px;
+  border-radius: 24px;
+  box-shadow: var(--shadow-lg);
+}
+.af-card h1 {
+  font-size: 26px;
+  margin: 14px 0 8px;
+}
+.af-card form {
+  display: grid;
+  gap: 16px;
+  margin-top: 22px;
+}
+.af-card .alt {
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  text-align: center;
+  margin-top: 18px;
+}
+.af-card .alt a,
+.lnk {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+button.lnk {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.af-ic {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.af-ic.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.af-ic.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.af-ic.err {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.af-ic .ic {
+  width: 24px;
+  height: 24px;
+}
+.af-view {
+  animation: afIn 0.45s var(--ease);
+}
+@keyframes afIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.auth-side {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      90% 70% at 70% 20%,
+      color-mix(in srgb, var(--accent) 30%, transparent),
+      transparent
+    ),
+    linear-gradient(160deg, #1a1033, #0d0a19);
+  color: #f3f1f9;
+  display: grid;
+  place-items: center;
+  padding: 40px;
+}
+.as-in {
+  width: min(500px, 100%);
+  display: grid;
+  gap: 22px;
+}
+.as-deck {
+  position: relative;
+  height: 250px;
+}
+.as-deck .sframe {
+  position: absolute;
+  width: 74%;
+  border-radius: 12px;
+  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.7);
+  transition: transform 0.8s var(--ease);
+}
+.as-deck .sframe:nth-child(1) {
+  left: 0;
+  top: 30px;
+  transform: rotate(-6deg);
+}
+.as-deck .sframe:nth-child(2) {
+  left: 13%;
+  top: 12px;
+  transform: rotate(-1deg);
+  z-index: 1;
+}
+.as-deck .sframe:nth-child(3) {
+  right: 0;
+  top: 40px;
+  transform: rotate(5deg);
+  z-index: 2;
+}
+.as-in:hover .as-deck .sframe:nth-child(1) {
+  transform: rotate(-9deg) translate(-12px, 4px);
+}
+.as-in:hover .as-deck .sframe:nth-child(3) {
+  transform: rotate(8deg) translate(12px, 6px);
+}
+.as-pol {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f3f1f9;
+  padding: 22px;
+  backdrop-filter: blur(10px);
+  box-shadow: none;
+}
+.as-pol h3 {
+  font-size: 16px;
+  margin-bottom: 14px;
+}
+.as-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 13px;
+}
+.as-list li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.as-list b {
+  display: block;
+  font-size: 14px;
+}
+.as-list small {
+  color: #bdb6d6;
+  font-size: 12.5px;
+}
+.as-list .pi {
+  background: rgba(167, 139, 250, 0.16);
+  color: #c4b5fd;
+}
+.as-list .pi.spark {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+}
+.as-list .pi.ok {
+  background: rgba(74, 222, 128, 0.14);
+  color: #4ade80;
+}
+/* Design keeps the slide deck on mobile (stacked below the form). */
+@media (max-width: 1023px) {
+  .auth {
+    grid-template-columns: 1fr;
+  }
+  .auth-side {
+    display: grid;
+  }
+}
+@media (max-width: 960px) {
+  .auth {
+    grid-template-columns: 1fr;
+  }
+  .auth-side {
+    padding: 30px 18px;
+  }
+  .as-deck {
+    height: 190px;
+  }
+}
+@media (max-width: 520px) {
+  .af-card {
+    padding: 22px;
+  }
+  .auth-form {
+    padding: 22px 14px;
+  }
+}
+
+/* Google sign-in button — Google Identity branding guidelines */
+.g-stack {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+.g-policy {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+.gbtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid #747775;
+  background: #fff;
+  color: #1f1f1f;
+  font-family: Roboto, "Google Sans", Arial, sans-serif;
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0.25px;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.gbtn:hover {
+  background: #f7f8f8;
+  box-shadow:
+    0 1px 2px rgba(60, 64, 67, 0.3),
+    0 1px 3px 1px rgba(60, 64, 67, 0.15);
+}
+.gbtn:focus-visible {
+  outline: 2px solid #1a73e8;
+  outline-offset: 2px;
+}
+.g-logo {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+.dark .gbtn {
+  background: #131314;
+  border-color: #8e918f;
+  color: #e3e3e3;
+}
+.dark .gbtn:hover {
+  background: #1c1d1f;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 1px 3px 1px rgba(0, 0, 0, 0.15);
+}
+.gbtn.busy {
+  pointer-events: none;
+  opacity: 0.7;
+}
+.g-spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #c7c9cc;
+  border-top-color: #4285f4;
+  animation: gspin 0.8s linear infinite;
+}
+@keyframes gspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .g-spin {
+    animation-duration: 2s;
+  }
+}
+
+/* ---- Onboarding (design onboarding.css) ---- */
+.ob {
+  display: grid;
+  place-items: center;
+  padding: 40px 18px 60px;
+  min-height: calc(100vh - 66px);
+  background: radial-gradient(
+    60% 50% at 50% 0%,
+    color-mix(in srgb, var(--accent-soft) 90%, transparent),
+    transparent
+  );
+}
+.ob-card {
+  width: min(760px, 100%);
+  padding: 30px;
+  border-radius: 26px;
+  box-shadow: var(--shadow-lg);
+}
+.ob-card h1 {
+  font-size: 28px;
+  margin: 22px 0 8px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.ob-body {
+  animation: obIn 0.45s var(--ease);
+}
+@keyframes obIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 24px;
+}
+.opt {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s,
+    transform 0.25s var(--ease);
+}
+.opt:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow);
+}
+.opt[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: var(--ring), var(--shadow);
+}
+.opt .ok {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: #fff;
+  transform: scale(0);
+  transition: transform 0.35s var(--spring);
+}
+.dark .opt .ok {
+  background: #7c3aed;
+}
+.opt[aria-pressed="true"] .ok {
+  transform: scale(1);
+}
+.opt .ok .ic {
+  width: 14px;
+  height: 14px;
+}
+.opt b {
+  font-size: 17px;
+}
+.opt .big {
+  font: 800 30px var(--f-mono);
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+.opt small {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.ob-ft {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 22px;
+}
+.pair .pc {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  background: var(--card-2);
+  display: grid;
+  gap: 10px;
+}
+.pair .pc .t {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 800;
+  font-size: 13.5px;
+}
+.mock-ui {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mock-ui span {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+@media (max-width: 640px) {
+  .opts,
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .ob-card {
+    padding: 20px;
+  }
+  .ob-card h1 {
+    font-size: 23px;
+  }
+}
+/* Design badge & notice tokens win over the legacy rem-based overrides
+   (design components.css): spark is amber, notices are neutral by default. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink-soft);
+  white-space: nowrap;
+  border: 0;
+}
+.badge .ic {
+  width: 13px;
+  height: 13px;
+}
+.badge.spark {
+  background: var(--spark-soft);
+  color: var(--spark-ink);
+}
+.note {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 13px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.note > .ic {
+  margin-top: 1px;
+  color: var(--ink-soft);
+}
+.note.info {
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 25%, transparent);
+}
+.note.info > .ic {
+  color: var(--info);
+}
+.note.warn {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
+}
+.note.warn > .ic {
+  color: var(--warn);
+}
+.note.err {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.note.err > .ic {
+  color: var(--danger);
+}
+.note.ok {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+}
+.note.ok > .ic {
+  color: var(--ok);
+}
+.note.accent {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.note.accent > .ic {
+  color: var(--accent);
+}

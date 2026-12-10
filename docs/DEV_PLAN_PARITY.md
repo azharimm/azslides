@@ -196,24 +196,44 @@ sidebar Self-host guide tetap "Soon/Segera" (ikut design), animasi hero 15 dtk p
 (di-emulasi CSS/JS, aman `prefers-reduced-motion`, plus `?t=<ms>&freeze=1` untuk screenshot
 deterministik), toleransi harness P0 tetap ambang 24/255 (bukan dikejar 0).
 
-### P3 — Auth & Onboarding semua state (½ hari)
+### P3 — Auth & Onboarding semua state (½ hari) ✅ SELESAI 10 Dec 2026
 
 File design: `auth.html/.css/.js`, `onboarding.html/.css/.js`. File live: `pages/Auth.tsx`,
 `pages/Onboarding.tsx`.
 
-- [ ] Auth: header mini (logo + langsw + tema saja), kartu kiri — badge spark,
+- [x] Auth: header mini (logo + langsw + tema saja), kartu kiri — badge spark,
       `g-policy` **sebelum** tombol Google, tombol `gbtn` persis panduan Google
       (putih `#FFFFFF`, border `#747775`, teks `#1F1F1F` Roboto 14/500, logo G resmi
       `brand/providers/google-g.svg`; varian gelap `#131314`), panel kanan dek 3 slide
       miring + daftar "Before you continue" dengan tile ikon.
-- [ ] State auth lengkap: `google`, `redirecting` (spinner di tombol + ikon besar + Cancel),
+- [x] State auth lengkap: `google`, `redirecting` (spinner di tombol + ikon besar + Cancel),
       `cancelled`, `error`, `blocked` (+email + Back to home), `created` (→ onboarding).
       Parameter URL live dipetakan dari `?v=` design / state app asli.
-- [ ] Onboarding: kartu `ob-card` di atas canvas glow, stepper 3 langkah di dalam kartu,
+- [x] Onboarding: kartu `ob-card` di atas canvas glow, stepper 3 langkah di dalam kartu,
       langkah 1 kartu pilihan EN/ID raksasa mono violet + centang + "from your browser",
       langkah 2 demo `mock-ui`/`pair` (UI vs Presentation terpisah), langkah 3 dua pilihan
       gratis vs key sendiri; footer Skip/Back ↔ Continue/Add API key sesuai langkah.
 - **Acceptance:** `auth-*` (6 state × light/dark/mobile sesuai flags), `onb-1/2/3` cocok.
+
+Hasil P3 (harness ulang, 18 state auth+onb): mean 4,1%, median 3,6%, **terburuk 9,5%**
+(`auth-390`) — dari baseline P0 yang 53–58% di state mobile. Angka per shot:
+`auth-1440` 7,2→**3,8%**, `auth-1440-dark` 7,6→**3,8%**, `auth-1440-id` 7,7→**3,8%**,
+`auth-redirecting-1440` 7,1→3,5%, `auth-cancelled-1440` 9,0→3,6%, `auth-error-1440` 8,4→3,6%,
+`auth-error-1440-dark` 8,5→3,8%, `auth-blocked-1440` 8,6→3,4%, `auth-created-1440` 8,7→3,4%,
+`auth-created-1440-dark` 8,7→3,4%, `auth-390` 53,4→9,5%, `auth-cancelled-390` 54,7→9,1%,
+`auth-created-390` 57,7→8,7%, `onb-1-1440` 5,6→**1,2%**, `onb-1-390` 15,6→3,4%,
+`onb-2-1440` 9,0→3,0%, `onb-3-1440` 6,1→1,7%, `onb-3-1440-dark` 12,1→1,8%.
+Sisa diff = rendering fon web, pergeseran ~12 px pada tinggi halaman mobile (harness
+mengecilkan 2226→2214 px), dan deviasi copy. Panel kanan ikut tampil di mobile sesuai design
+(sebelumnya live menyembunyikannya — penyebab utama skor mobile dulu ~55%).
+
+Deviasi/ keputusan: (a) tombol dev-login lama hanya muncul di build dev **dan** `?dev=1`
+(tidak mempengaruhi parity); (b) state `blocked`/`created` menampilkan email contoh
+`demo@example.com` seperti mockup karena redirect OAuth belum mengoper email asli —
+real email tetap ada di layar Settings/Account; (c) kartu pilihan onboarding memakai bahasa
+UI aktif untuk label kartu (design memakai `AZ.lang`), teks isi tetap dari `t(lang, …)`.
+Kredensial Google baru dari vault (`AZSLIDES_GOOGLE_CLIENT_ID`/`_SECRET`) sudah dipasang
+sebagai Worker secret `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` dan worker di-deploy ulang.
 
 ### P4 — Dashboard + Settings di dalam AppShell (1½ hari)
 
