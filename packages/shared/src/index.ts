@@ -97,18 +97,53 @@ export const deckSchema = z
     }
   });
 
+export const outlineItemSchema = z.object({
+  t: z.string().min(1).max(200),
+  purpose: z.string().max(400).optional(),
+  /** Per-slide layout override from outline review. Undefined = AI/deck choice. */
+  ly: z.enum(LAYOUTS).optional(),
+});
+export type OutlineItem = z.infer<typeof outlineItemSchema>;
+
 export const outlineSchema = z.object({
-  slides: z
-    .array(
-      z.object({
-        t: z.string().min(1).max(200),
-        purpose: z.string().max(400).optional(),
-      }),
-    )
-    .min(1)
-    .max(LIMITS.maxSlides),
+  slides: z.array(outlineItemSchema).min(1).max(LIMITS.maxSlides),
 });
 export type Outline = z.infer<typeof outlineSchema>;
+
+/** Outline as edited by the user: always a full 5-10 slide deck. */
+export const outlineEditSchema = z.object({
+  slides: z.array(outlineItemSchema).min(LIMITS.minSlides).max(LIMITS.maxSlides),
+});
+export type OutlineEdit = z.infer<typeof outlineEditSchema>;
+
+/** Character count by Unicode code point, so emoji/surrogates never split. */
+export function countChars(text: string): number {
+  return Array.from(text).length;
+}
+
+export const MIDDLE_LAYOUTS = ["bullets", "two", "code", "diagram", "quote"] as const;
+export type MiddleLayoutId = (typeof MIDDLE_LAYOUTS)[number];
+
+/** Input for creating a new deck (Phase 4). Validated again server-side. */
+export const createDeckInputSchema = z.object({
+  mode: z.enum(["topic", "notes"]),
+  input: z
+    .string()
+    .refine((v) => countChars(v.trim()) >= 1, "input_required")
+    .refine((v) => countChars(v) <= LIMITS.inputChars, "input_too_long"),
+  audience: z.string().max(200).optional(),
+  purpose: z.string().max(400).optional(),
+  slideCount: z.number().int().min(LIMITS.minSlides).max(LIMITS.maxSlides),
+  deckLang: z.enum(["en", "id"]),
+  template: z.enum(TEMPLATES),
+  layoutMode: z.enum(["auto", "manual"]),
+  manualLayout: z.enum(MIDDLE_LAYOUTS).optional(),
+  source: z.enum(["free", "byok"]),
+});
+export type CreateDeckInput = z.infer<typeof createDeckInputSchema>;
+
+export const DECK_SOURCES = ["free", "byok"] as const;
+export type DeckSource = (typeof DECK_SOURCES)[number];
 
 export type SlideBlock = z.infer<typeof slideSchema>;
 export type DeckDocument = z.infer<typeof deckSchema>;

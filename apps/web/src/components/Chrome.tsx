@@ -75,6 +75,9 @@ export function Chrome({ children }: { children: ReactNode }) {
                 <Link to="/dashboard" activeProps={{ style: { color: "var(--ink)" } }}>
                   {t(lang, "nav.dashboard")}
                 </Link>
+                <Link to="/new" activeProps={{ style: { color: "var(--ink)" } }}>
+                  {t(lang, "nav.create")}
+                </Link>
                 <Link to="/settings" activeProps={{ style: { color: "var(--ink)" } }}>
                   {t(lang, "nav.settings")}
                 </Link>

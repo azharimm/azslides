@@ -2,6 +2,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -9,14 +10,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Chrome } from "./components/Chrome.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
-import { DashboardPage } from "./pages/Dashboard.tsx";
 import { LandingPage } from "./pages/Landing.tsx";
 import { OnboardingPage } from "./pages/Onboarding.tsx";
-import { PreviewPage } from "./pages/Preview.tsx";
 import { SettingsPage } from "./pages/Settings.tsx";
 import { TemplatesPage } from "./pages/Templates.tsx";
 import { SessionProvider } from "./session.tsx";
 import "./styles.css";
+
+// Heavier authenticated pages load on demand, keeping the landing bundle lean.
+const DashboardPage = lazyRouteComponent(() => import("./pages/Dashboard.tsx"), "DashboardPage");
+const DeckViewPage = lazyRouteComponent(() => import("./pages/DeckView.tsx"), "DeckViewPage");
+const NewDeckPage = lazyRouteComponent(() => import("./pages/NewDeck.tsx"), "NewDeckPage");
+const PreviewPage = lazyRouteComponent(() => import("./pages/Preview.tsx"), "PreviewPage");
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -53,6 +58,16 @@ const dashboardRoute = createRoute({
   path: "/dashboard",
   component: DashboardPage,
 });
+const newDeckRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/new",
+  component: NewDeckPage,
+});
+const deckRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/deck/$id",
+  component: DeckViewPage,
+});
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -70,6 +85,8 @@ const routeTree = rootRoute.addChildren([
   authRoute,
   onboardingRoute,
   dashboardRoute,
+  newDeckRoute,
+  deckRoute,
   settingsRoute,
   previewRoute,
 ]);

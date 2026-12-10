@@ -1,0 +1,566 @@
+import {
+  createDeckInputSchema,
+  DECK_SOURCES,
+  deckSchema,
+  LIMITS,
+  outlineEditSchema,
+} from "@azslides/shared";
+import type { Hono } from "hono";
+import { todayUtc } from "./ai-store.ts";
+import { type ByokContext, deleteByok, loadByok } from "./byok.ts";
+import { newId } from "./crypto.ts";
+import {
+  type DeckRecord,
+  type DeckStore,
+  deckBytes,
+  getDeckStore,
+  type JobRecord,
+  type JobType,
+} from "./decks-store.ts";
+import {
+  enqueueJob,
+  ensureFreeReservation,
+  type JobDeps,
+  type JobRuntimeOptions,
+  resolveJobDeps,
+  resolveJobQueue,
+} from "./job-service.ts";
+import { checkRateLimit } from "./rate-limit.ts";
+import type { ApiEnv, ApiVariables, SessionRecord, UserRecord } from "./types.ts";
+
+type Vars = ApiVariables;
+type App = Hono<{ Bindings: ApiEnv; Variables: Vars }>;
+
+function codeStatus(code: string): 400 | 401 | 404 | 409 | 413 | 429 | 503 {
+  switch (code) {
+    case "unauthorized":
+      return 401;
+    case "not_found":
+      return 404;
+    case "paused":
+    case "config":
+      return 503;
+    case "deck_limit":
+    case "credit_used":
+    case "credit_reserved":
+    case "no_key":
+    case "byok_required":
+    case "no_outline":
+    case "already_ready":
+    case "not_draft":
+    case "job_not_retryable":
+      return 409;
+    case "storage_limit":
+      return 413;
+    default:
+      return 400;
+  }
+}
+
+function longSlideCount(deck: DeckRecord): number {
+  if (!deck.content) return 0;
+  let n = 0;
+  for (const s of deck.content.slides) {
+    let tooLong = false;
+    if (s.ly === "bullets") tooLong = s.items.length > 6 || s.items.join("").length > 280;
+    else if (s.ly === "code") tooLong = s.code.split("\n").length > 18;
+    else if (s.ly === "two")
+      tooLong = s.cols.reduce((a, c) => a + c.h.length + c.items.join("").length, 0) > 320;
+    else if (s.ly === "quote") tooLong = s.quote.length > 280;
+    else if (s.ly === "cover" || s.ly === "end") tooLong = (s.sub?.length ?? 0) > 200;
+    else if (s.ly === "diagram") tooLong = s.nodes.some((x) => x.length > 28);
+    if (tooLong) n++;
+  }
+  return n;
+}
+
+function publicDeck(deck: DeckRecord, latestJob: JobRecord | null = null) {
+  return {
+    ...deck,
+    sizeBytes: deckBytes(deck),
+    creditReserved: deck.creditJobId !== null,
+    warningSlides: longSlideCount(deck),
+    latestJob,
+  };
+}
+
+function publicJob(job: JobRecord) {
+  return { ...job };
+}
+
+function untitledTitle(deckLang: "en" | "id", input: string, mode: "topic" | "notes"): string {
+  const firstLine = (mode === "topic" ? input : (input.split("\n").find((l) => l.trim()) ?? input))
+    .trim()
+    .replace(/\s+/g, " ");
+  if (firstLine) return Array.from(firstLine).slice(0, 80).join("");
+  return deckLang === "id" ? "Deck tanpa judul" : "Untitled deck";
+}
+
+async function ownedDeck(
+  deps: JobDeps,
+  deckStore: DeckStore,
+  user: UserRecord,
+  id: string,
+): Promise<DeckRecord | null> {
+  void deps;
+  const deck = await deckStore.getDeck(id);
+  if (!deck || deck.deletedAt || deck.userId !== user.id) return null;
+  return deck;
+}
+
+async function quotaOf(deckStore: DeckStore, userId: string) {
+  const decks = await deckStore.listDecks(userId);
+  return {
+    count: decks.length,
+    maxDecks: LIMITS.maxDecks,
+    bytes: decks.reduce((a, d) => a + deckBytes(d), 0),
+    maxBytes: LIMITS.maxBytesPerAccount,
+  };
+}
+
+async function hasActiveByok(
+  deps: JobDeps,
+  user: UserRecord,
+  session: SessionRecord | undefined,
+): Promise<boolean> {
+  if (!session || !deps.secret) return false;
+  const ctx: ByokContext = {
+    userId: user.id,
+    sessionId: session.id,
+    keyEpoch: session.keyEpoch ?? 0,
+  };
+  return (await loadByok(deps.kv, deps.secret, ctx)) !== null;
+}
+
+async function checkSourceAvailable(
+  deps: JobDeps,
+  user: UserRecord,
+  session: SessionRecord | undefined,
+  source: "free" | "byok",
+): Promise<string | null> {
+  if (source === "byok") return (await hasActiveByok(deps, user, session)) ? null : "no_key";
+  if (!deps.sponsorCreds) return "config";
+  const ledger = await deps.aiStore.getLedger(user.id);
+  if (ledger.status === "used") return "credit_used";
+  if (ledger.status === "reserved") {
+    // A reservation held by this same deck chain is fine; handled by caller.
+    return null;
+  }
+  const daily = await deps.aiStore.getDaily(todayUtc(), deps.dailyCap);
+  if (daily.spent >= daily.cap) return "paused";
+  return null;
+}
+
+export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
+  const resolve = (c: { env?: ApiEnv }): { deps: JobDeps; store: DeckStore } => {
+    const deps = resolveJobDeps(c.env, options);
+    const store = options.deckStore ?? deps.deckStore;
+    void getDeckStore;
+    return { deps, store };
+  };
+
+  app.get("/decks", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { store } = resolve(c);
+    const decks = await store.listDecks(user.id);
+    const summaries = await Promise.all(
+      decks.map(async (d) => publicDeck(d, await store.latestJobForDeck(d.id))),
+    );
+    return c.json({ decks: summaries, quota: await quotaOf(store, user.id) });
+  });
+
+  app.post("/decks", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const session = c.get("session") as SessionRecord | undefined;
+    const { deps, store } = resolve(c);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const idemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+    if (idemKey) {
+      const existing = await store.findJobByIdempotency(user.id, idemKey);
+      if (existing) {
+        const deck = await store.getDeck(existing.deckId);
+        if (deck && !deck.deletedAt) {
+          return c.json(
+            { deck: publicDeck(deck, existing), job: publicJob(existing), replay: true },
+            200,
+          );
+        }
+      }
+    }
+    const parsed = createDeckInputSchema.safeParse(body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const code =
+        issue?.message === "input_too_long"
+          ? "input_too_long"
+          : issue?.message === "input_required"
+            ? "input_required"
+            : "invalid_input";
+      return c.json({ code }, codeStatus(code) === 400 ? 400 : codeStatus(code));
+    }
+    const input = parsed.data;
+    if (!idemKey) return c.json({ code: "idempotency_required" }, 400);
+
+    if (input.source === "byok") {
+      if (!(await hasActiveByok(deps, user, session))) return c.json({ code: "no_key" }, 409);
+    } else {
+      if (!deps.sponsorCreds) return c.json({ code: "config" }, 503);
+      const ledger = await deps.aiStore.getLedger(user.id);
+      if (ledger.status === "used") return c.json({ code: "credit_used" }, 409);
+      if (ledger.status === "reserved") return c.json({ code: "credit_reserved" }, 409);
+      const daily = await deps.aiStore.getDaily(todayUtc(), deps.dailyCap);
+      if (daily.spent >= daily.cap) return c.json({ code: "paused" }, 503);
+    }
+
+    const quota = await quotaOf(store, user.id);
+    if (quota.count >= LIMITS.maxDecks) return c.json({ code: "deck_limit" }, 409);
+    const estimated =
+      deckBytes({ inputText: input.input, outline: null, content: null } as DeckRecord) +
+      input.slideCount * 2048;
+    if (quota.bytes + estimated > LIMITS.maxBytesPerAccount) {
+      return c.json({ code: "storage_limit" }, 413);
+    }
+    if (!(await checkRateLimit(deps.kv, `rl:jobs-user:${user.id}`, 30))) {
+      return c.json({ code: "rate" }, 429);
+    }
+
+    const now = new Date().toISOString();
+    const deck: DeckRecord = {
+      id: newId("deck"),
+      userId: user.id,
+      title: untitledTitle(input.deckLang, input.input, input.mode),
+      deckLang: input.deckLang,
+      template: input.template,
+      layoutMode: input.layoutMode,
+      manualLayout: input.layoutMode === "manual" ? (input.manualLayout ?? "bullets") : null,
+      slideCount: input.slideCount,
+      mode: input.mode,
+      inputText: input.input,
+      audience: input.audience?.trim() ? input.audience.trim() : null,
+      purpose: input.purpose?.trim() ? input.purpose.trim() : null,
+      source: input.source,
+      status: "draft_outline",
+      outline: null,
+      content: null,
+      creditJobId: null,
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const job: JobRecord = {
+      id: newId("job"),
+      userId: user.id,
+      deckId: deck.id,
+      type: "outline",
+      status: "queued",
+      source: input.source,
+      idempotencyKey: idemKey,
+      attempt: 1,
+      errorCode: null,
+      sessionId: input.source === "byok" ? (session?.id ?? null) : null,
+      keyEpoch: input.source === "byok" ? (session?.keyEpoch ?? 0) : 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await store.createDeck(deck);
+    if (input.source === "free") {
+      const reserved = await ensureFreeReservation(deps, deck, job);
+      if (!reserved.ok) {
+        await store.updateDeck(deck.id, { deletedAt: now });
+        return c.json({ code: reserved.code }, codeStatus(reserved.code));
+      }
+    }
+    await store.createJob(job);
+    await enqueueJob(deps, resolveJobQueue(c.env, options), job.id);
+    const saved = (await store.getDeck(deck.id)) ?? deck;
+    return c.json({ deck: publicDeck(saved, job), job: publicJob(job) }, 201);
+  });
+
+  app.get("/decks/:id", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const latestJob = await store.latestJobForDeck(deck.id);
+    return c.json({ deck: publicDeck(deck, latestJob) });
+  });
+
+  app.patch("/decks/:id", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const patch: Partial<DeckRecord> = {};
+
+    if (body.title !== undefined) {
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      if (!title || Array.from(title).length > 200) return c.json({ code: "invalid_title" }, 400);
+      patch.title = title;
+      if (deck.content) patch.content = { ...deck.content, title };
+    }
+    if (body.template !== undefined) {
+      const templates = ["minimal", "technical", "editorial", "lesson", "pitch"];
+      if (!templates.includes(String(body.template)))
+        return c.json({ code: "invalid_template" }, 400);
+      patch.template = body.template as DeckRecord["template"];
+      const base = patch.content ?? deck.content;
+      if (base) patch.content = { ...base, template: patch.template };
+    }
+    if (body.outline !== undefined) {
+      if (deck.status !== "draft_outline") return c.json({ code: "not_draft" }, 409);
+      const parsed = outlineEditSchema.safeParse(body.outline);
+      if (!parsed.success) return c.json({ code: "invalid_outline" }, 400);
+      patch.outline = parsed.data;
+      patch.slideCount = parsed.data.slides.length;
+    }
+    if (Object.keys(patch).length === 0) return c.json({ code: "nothing_to_update" }, 400);
+
+    const quota = await quotaOf(store, user.id);
+    const updated = { ...deck, ...patch };
+    const delta = deckBytes(updated) - deckBytes(deck);
+    if (quota.bytes + delta > LIMITS.maxBytesPerAccount) {
+      return c.json({ code: "storage_limit" }, 413);
+    }
+    const saved = await store.updateDeck(deck.id, patch);
+    return c.json({ deck: publicDeck(saved ?? updated, await store.latestJobForDeck(deck.id)) });
+  });
+
+  app.post("/decks/:id/duplicate", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const quota = await quotaOf(store, user.id);
+    if (quota.count >= LIMITS.maxDecks) return c.json({ code: "deck_limit" }, 409);
+    if (quota.bytes + deckBytes(deck) > LIMITS.maxBytesPerAccount) {
+      return c.json({ code: "storage_limit" }, 413);
+    }
+    const now = new Date().toISOString();
+    const suffix = deck.deckLang === "id" ? " (salinan)" : " (copy)";
+    const copy: DeckRecord = {
+      ...deck,
+      id: newId("deck"),
+      title: `${Array.from(deck.title)
+        .slice(0, 200 - suffix.length)
+        .join("")}${suffix}`,
+      creditJobId: null,
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      outline: deck.outline ? structuredCloneSafe(deck.outline) : null,
+      content: deck.content ? structuredCloneSafe(deck.content) : null,
+    };
+    // A duplicated draft has no running job; content (if any) stays ready.
+    await store.createDeck(copy);
+    return c.json({ deck: publicDeck(copy, null) }, 201);
+  });
+
+  app.delete("/decks/:id", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const latest = await store.latestJobForDeck(deck.id);
+    await store.updateDeck(deck.id, { deletedAt: new Date().toISOString(), creditJobId: null });
+    if (latest && ["queued", "outlining", "writing", "validating"].includes(latest.status)) {
+      await store.updateJob(latest.id, { status: "cancelled" });
+    }
+    if (deck.creditJobId) {
+      await deps.aiStore
+        .release(user.id, deck.creditJobId, `${deck.creditJobId}:delete-release`)
+        .catch(() => undefined);
+    }
+    return c.json({ ok: true });
+  });
+
+  app.post("/decks/:id/jobs", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const session = c.get("session") as SessionRecord | undefined;
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const type = body.type === "slides" ? "slides" : body.type === "outline" ? "outline" : null;
+    if (!type) return c.json({ code: "invalid_type" }, 400);
+    const idemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+    if (!idemKey) return c.json({ code: "idempotency_required" }, 400);
+    const existing = await store.findJobByIdempotency(user.id, idemKey);
+    if (existing && existing.deckId === deck.id) {
+      return c.json(
+        { deck: publicDeck(deck, existing), job: publicJob(existing), replay: true },
+        200,
+      );
+    }
+    const sourceRaw = typeof body.source === "string" ? body.source : deck.source;
+    if (!(DECK_SOURCES as readonly string[]).includes(sourceRaw)) {
+      return c.json({ code: "invalid_source" }, 400);
+    }
+    const source = sourceRaw as "free" | "byok";
+
+    if (type === "slides") {
+      if (deck.status === "ready") return c.json({ code: "already_ready" }, 409);
+      if (!deck.outline) return c.json({ code: "no_outline" }, 409);
+    } else {
+      if (deck.status === "ready") return c.json({ code: "already_ready" }, 409);
+      // Regenerating an existing outline is a BYOK action (dev plan Phase 4).
+      if (deck.outline && source !== "byok") return c.json({ code: "byok_required" }, 409);
+    }
+
+    if (!(await checkRateLimit(deps.kv, `rl:jobs-user:${user.id}`, 30))) {
+      return c.json({ code: "rate" }, 429);
+    }
+
+    const now = new Date().toISOString();
+    const job: JobRecord = {
+      id: newId("job"),
+      userId: user.id,
+      deckId: deck.id,
+      type: type as JobType,
+      status: "queued",
+      source,
+      idempotencyKey: idemKey,
+      attempt: 1,
+      errorCode: null,
+      sessionId: source === "byok" ? (session?.id ?? null) : null,
+      keyEpoch: source === "byok" ? (session?.keyEpoch ?? 0) : 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (source === "byok") {
+      if (!(await hasActiveByok(deps, user, session))) return c.json({ code: "no_key" }, 409);
+    } else {
+      const code = await checkSourceAvailable(deps, user, session, "free");
+      const heldByThisDeck = Boolean(deck.creditJobId);
+      if (code && !heldByThisDeck) return c.json({ code }, codeStatus(code));
+      if (!deps.sponsorCreds) return c.json({ code: "config" }, 503);
+    }
+
+    await store.createJob(job);
+    if (source !== deck.source) {
+      await store.updateDeck(deck.id, { source });
+      deck.source = source;
+    }
+    if (source === "free") {
+      const reserved = await ensureFreeReservation(deps, deck, job);
+      if (!reserved.ok) {
+        await store.updateJob(job.id, { status: "failed", errorCode: reserved.code });
+        return c.json(
+          { code: reserved.code, job: publicJob({ ...job, status: "failed" }) },
+          codeStatus(reserved.code),
+        );
+      }
+    }
+    await enqueueJob(deps, resolveJobQueue(c.env, options), job.id);
+    return c.json({ deck: publicDeck(deck, job), job: publicJob(job) }, 201);
+  });
+
+  app.get("/jobs/:id", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { store } = resolve(c);
+    const job = await store.getJob(c.req.param("id"));
+    if (!job || job.userId !== user.id) return c.json({ code: "not_found" }, 404);
+    const deck = await store.getDeck(job.deckId);
+    return c.json({
+      job: publicJob(job),
+      deck: deck && !deck.deletedAt ? publicDeck(deck, job) : null,
+    });
+  });
+
+  app.post("/jobs/:id/cancel", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const job = await store.getJob(c.req.param("id"));
+    if (!job || job.userId !== user.id) return c.json({ code: "not_found" }, 404);
+    if (["done", "failed", "cancelled"].includes(job.status)) {
+      return c.json({ job: publicJob(job) });
+    }
+    const deck = await store.getDeck(job.deckId);
+    const cancelled = await store.updateJob(job.id, { status: "cancelled", errorCode: null });
+    if (deck && job.source === "free" && deck.creditJobId) {
+      await deps.aiStore
+        .release(user.id, deck.creditJobId, `${deck.creditJobId}:a${job.attempt}:release`)
+        .catch(() => undefined);
+      await store.updateDeck(deck.id, { creditJobId: null }).catch(() => undefined);
+    }
+    if (job.source === "byok" && job.sessionId && deps.secret) {
+      const ctx: ByokContext = {
+        userId: user.id,
+        sessionId: job.sessionId,
+        keyEpoch: job.keyEpoch,
+      };
+      await deleteByok(deps.kv, ctx).catch(() => undefined);
+      const session = c.get("session") as SessionRecord | undefined;
+      if (session && session.id === job.sessionId) {
+        const userStore = c.get("store") as unknown as {
+          bumpKeyEpoch(id: string): Promise<number>;
+        };
+        await userStore.bumpKeyEpoch(session.id).catch(() => 0);
+      }
+    }
+    return c.json({ job: publicJob(cancelled ?? job) });
+  });
+
+  app.post("/jobs/:id/retry", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const session = c.get("session") as SessionRecord | undefined;
+    const { deps, store } = resolve(c);
+    const job = await store.getJob(c.req.param("id"));
+    if (!job || job.userId !== user.id) return c.json({ code: "not_found" }, 404);
+    if (!["failed", "cancelled"].includes(job.status)) {
+      return c.json({ code: "job_not_retryable" }, 409);
+    }
+    const deck = await ownedDeck(deps, store, user, job.deckId);
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    if (job.type === "slides" && !deck.outline) return c.json({ code: "no_outline" }, 409);
+    if (deck.status === "ready") return c.json({ code: "already_ready" }, 409);
+
+    if (job.source === "byok") {
+      if (!(await hasActiveByok(deps, user, session))) return c.json({ code: "no_key" }, 409);
+    } else if (!deps.sponsorCreds) {
+      return c.json({ code: "config" }, 503);
+    }
+
+    const attempt = job.attempt + 1;
+    const patch: Partial<JobRecord> = {
+      status: "queued",
+      errorCode: null,
+      attempt,
+    };
+    if (job.source === "byok" && session) {
+      patch.sessionId = session.id;
+      patch.keyEpoch = session.keyEpoch ?? 0;
+    }
+    const updated = await store.updateJob(job.id, patch);
+    const nextJob = updated ?? { ...job, ...patch };
+    if (job.source === "free") {
+      const reserved = await ensureFreeReservation(deps, deck, nextJob);
+      if (!reserved.ok) {
+        await store.updateJob(job.id, { status: "failed", errorCode: reserved.code });
+        return c.json({ code: reserved.code }, codeStatus(reserved.code));
+      }
+    }
+    await enqueueJob(deps, resolveJobQueue(c.env, options), job.id);
+    return c.json({ job: publicJob(nextJob), deck: publicDeck(deck, nextJob) });
+  });
+
+  return app;
+}
+
+function structuredCloneSafe<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
+// Re-exported for route tests / future editor work.
+export { deckSchema };

@@ -6,7 +6,7 @@ import { t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
 export function LandingPage() {
-  const { lang } = useSession();
+  const { lang, user } = useSession();
   const faqs: [string, string][] = [
     [t(lang, "landing.faqKeyQ"), t(lang, "landing.faqKeyA")],
     [t(lang, "landing.faqPptxQ"), t(lang, "landing.faqPptxA")],
@@ -29,9 +29,15 @@ export function LandingPage() {
             {t(lang, "landing.subtitle")}
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link to="/auth" className="btn-primary">
-              {t(lang, "landing.ctaCreate")} <ArrowRight size={18} />
-            </Link>
+            {user ? (
+              <Link to="/new" className="btn-primary">
+                {t(lang, "landing.ctaCreate")} <ArrowRight size={18} />
+              </Link>
+            ) : (
+              <Link to="/auth" className="btn-primary">
+                {t(lang, "landing.ctaCreate")} <ArrowRight size={18} />
+              </Link>
+            )}
             <Link to="/templates" className="btn-ghost">
               {t(lang, "landing.ctaTemplates")}
             </Link>

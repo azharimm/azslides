@@ -99,6 +99,143 @@ export const apiForgetAiKey = () =>
   aiFetch<{ active: boolean }>("/ai-key/forget", { method: "POST" });
 export const apiGetUsage = () => aiFetch<AiUsage>("/ai/usage");
 
+export type DeckTemplate = "minimal" | "technical" | "editorial" | "lesson" | "pitch";
+export type SlideLayout = "cover" | "bullets" | "two" | "code" | "diagram" | "quote" | "end";
+
+export interface OutlineItem {
+  t: string;
+  purpose?: string;
+  ly?: SlideLayout;
+}
+
+export interface DeckSlide {
+  ly: SlideLayout;
+  kick?: string;
+  t: string;
+  notes?: string;
+  sub?: string;
+  p?: string;
+  items?: string[];
+  cols?: { h: string; items: string[] }[];
+  code?: string;
+  lang?: string;
+  nodes?: string[];
+  edges?: string[];
+  cap?: string;
+  quote?: string;
+  by?: string;
+}
+
+export interface DeckContent {
+  title: string;
+  dlang: Lang;
+  template: DeckTemplate;
+  layoutMode: "auto" | "manual";
+  slides: DeckSlide[];
+}
+
+export type JobType = "outline" | "slides";
+export type JobStatus =
+  | "queued"
+  | "outlining"
+  | "writing"
+  | "validating"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export interface JobInfo {
+  id: string;
+  deckId: string;
+  type: JobType;
+  status: JobStatus;
+  source: "free" | "byok";
+  errorCode: string | null;
+  attempt: number;
+}
+
+export interface DeckInfo {
+  id: string;
+  title: string;
+  deckLang: Lang;
+  template: DeckTemplate;
+  layoutMode: "auto" | "manual";
+  manualLayout: string | null;
+  slideCount: number;
+  mode: "topic" | "notes";
+  inputText: string;
+  audience: string | null;
+  purpose: string | null;
+  source: "free" | "byok";
+  status: "draft_outline" | "ready";
+  outline: { slides: OutlineItem[] } | null;
+  content: DeckContent | null;
+  sizeBytes: number;
+  creditReserved: boolean;
+  warningSlides: number;
+  latestJob: JobInfo | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeckQuota {
+  count: number;
+  maxDecks: number;
+  bytes: number;
+  maxBytes: number;
+}
+
+export interface CreateDeckPayload {
+  mode: "topic" | "notes";
+  input: string;
+  audience?: string;
+  purpose?: string;
+  slideCount: number;
+  deckLang: Lang;
+  template: DeckTemplate;
+  layoutMode: "auto" | "manual";
+  manualLayout?: string;
+  source: "free" | "byok";
+  idempotencyKey: string;
+}
+
+export const apiListDecks = () => aiFetch<{ decks: DeckInfo[]; quota: DeckQuota }>("/decks");
+export const apiCreateDeck = (payload: CreateDeckPayload) =>
+  aiFetch<{ deck: DeckInfo; job: JobInfo }>("/decks", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+export const apiGetDeck = (id: string) => aiFetch<{ deck: DeckInfo }>(`/decks/${id}`);
+export const apiPatchDeck = (
+  id: string,
+  patch: { title?: string; template?: DeckTemplate; outline?: { slides: OutlineItem[] } },
+) =>
+  aiFetch<{ deck: DeckInfo }>(`/decks/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+export const apiDuplicateDeck = (id: string) =>
+  aiFetch<{ deck: DeckInfo }>(`/decks/${id}/duplicate`, { method: "POST" });
+export const apiDeleteDeck = (id: string) =>
+  aiFetch<{ ok: boolean }>(`/decks/${id}`, { method: "DELETE" });
+export const apiCreateJob = (
+  deckId: string,
+  payload: { type: JobType; source: "free" | "byok"; idempotencyKey: string },
+) =>
+  aiFetch<{ deck: DeckInfo; job: JobInfo }>(`/decks/${deckId}/jobs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+export const apiGetJob = (id: string) =>
+  aiFetch<{ job: JobInfo; deck: DeckInfo | null }>(`/jobs/${id}`);
+export const apiCancelJob = (id: string) =>
+  aiFetch<{ job: JobInfo }>(`/jobs/${id}/cancel`, { method: "POST" });
+export const apiRetryJob = (id: string) =>
+  aiFetch<{ job: JobInfo }>(`/jobs/${id}/retry`, { method: "POST" });
+
 /** Local development only; the API rejects this unless dev login is enabled. */
 export const apiDevLogin = (email: string) =>
   jsonFetch<{ user: SessionUser }>("/auth/dev-login", {

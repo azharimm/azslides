@@ -28,6 +28,14 @@ export interface ApiEnv {
   KEY_ENCRYPTION_SECRET?: string;
   DAILY_FREE_CAP_UNITS?: string;
   AI?: { run(model: string, inputs: Record<string, unknown>): Promise<unknown> };
+  AI_JOBS?: { send(message: unknown): Promise<void> };
+  /** Sponsor credentials for the 1 free presentation (Phase 4 jobs). */
+  FREE_PROVIDER?: string;
+  FREE_API_KEY?: string;
+  TOKEN_HARBOR_API_KEY?: string;
+  FREE_BASE_URL?: string;
+  FREE_MODEL?: string;
+  FREE_ACCOUNT_ID?: string;
 }
 
 export type UiLang = "en" | "id";

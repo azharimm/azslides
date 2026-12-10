@@ -26,7 +26,15 @@
     }
   ],
   "queues": {
-    "producers": [{ "binding": "AI_JOBS", "queue": "azslides-ai-jobs" }]
+    "producers": [{ "binding": "AI_JOBS", "queue": "azslides-ai-jobs" }],
+    "consumers": [
+      {
+        "queue": "azslides-ai-jobs",
+        "max_batch_size": 1,
+        "max_retries": 0,
+        "dead_letter_queue": "azslides-ai-jobs-dlq"
+      }
+    ]
   },
   "triggers": {
     "crons": ["0 3 * * *"]

@@ -35,6 +35,8 @@ export default defineConfig({
       "/account": api,
       "/ai-key": api,
       "/ai": api,
+      "/decks": api,
+      "/jobs": api,
     },
   },
 });

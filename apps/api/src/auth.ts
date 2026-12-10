@@ -3,13 +3,17 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { purgeByokForSession, registerAiRoutes } from "./ai-routes.ts";
 import type { AiStore } from "./ai-store.ts";
 import { newId, randomToken, sha256Hex } from "./crypto.ts";
+import { registerDeckRoutes } from "./decks-routes.ts";
+import type { DeckStore } from "./decks-store.ts";
 import {
   buildGoogleAuthUrl,
   exchangeCodeForUser,
   type GoogleUserInfo,
   googleConfigFromEnv,
 } from "./google.ts";
+import type { JobQueueLike } from "./job-service.ts";
 import { getKv } from "./kv.ts";
+import type { ProviderCreds } from "./providers.ts";
 import { getStore, InMemoryStore } from "./store.ts";
 import {
   type ApiEnv,
@@ -35,6 +39,9 @@ export interface AppOptions {
   encryptionSecret?: string;
   aiFetchFn?: typeof fetch;
   dailyCapDefault?: number;
+  deckStore?: DeckStore;
+  queue?: JobQueueLike;
+  sponsorCreds?: ProviderCreds | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -257,6 +264,17 @@ export function createApp(options: AppOptions = {}) {
     encryptionSecret: options.encryptionSecret,
     fetchFn: options.aiFetchFn,
     dailyCapDefault: options.dailyCapDefault,
+  });
+
+  registerDeckRoutes(app, {
+    deckStore: options.deckStore,
+    aiStore: options.aiStore,
+    kv: options.kv,
+    encryptionSecret: options.encryptionSecret,
+    fetchFn: options.aiFetchFn,
+    dailyCapDefault: options.dailyCapDefault,
+    queue: options.queue,
+    sponsorCreds: options.sponsorCreds,
   });
 
   return app;
