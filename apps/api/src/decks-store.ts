@@ -75,6 +75,10 @@ export interface DeckStore {
   findJobByIdempotency(userId: string, idemKey: string): Promise<JobRecord | null>;
   latestJobForDeck(deckId: string): Promise<JobRecord | null>;
   updateJob(id: string, patch: Partial<JobRecord>): Promise<JobRecord | null>;
+  /** Phase 6 cron: hard-delete soft-deleted decks older than cutoff (and their jobs). */
+  purgeDeletedDecksBefore(cutoffIso: string): Promise<number>;
+  /** Phase 6 cron: delete failed/cancelled jobs whose last update is older than cutoff. */
+  purgeFinishedJobsBefore(cutoffIso: string): Promise<number>;
 }
 
 const nowIso = () => new Date().toISOString();
@@ -144,6 +148,27 @@ export class InMemoryDeckStore implements DeckStore {
     const next = { ...cur, ...patch, id: cur.id, updatedAt: nowIso() };
     this.jobs.set(id, next);
     return clone(next);
+  }
+  async purgeDeletedDecksBefore(cutoffIso: string) {
+    let n = 0;
+    for (const [id, d] of this.decks) {
+      if (d.deletedAt && d.deletedAt < cutoffIso) {
+        this.decks.delete(id);
+        for (const [jobId, j] of this.jobs) if (j.deckId === id) this.jobs.delete(jobId);
+        n++;
+      }
+    }
+    return n;
+  }
+  async purgeFinishedJobsBefore(cutoffIso: string) {
+    let n = 0;
+    for (const [id, j] of this.jobs) {
+      if ((j.status === "failed" || j.status === "cancelled") && j.updatedAt < cutoffIso) {
+        this.jobs.delete(id);
+        n++;
+      }
+    }
+    return n;
   }
 }
 
@@ -397,6 +422,23 @@ export class D1DeckStore implements DeckStore {
       )
       .run();
     return next;
+  }
+
+  async purgeDeletedDecksBefore(cutoffIso: string) {
+    // Jobs of purged decks disappear via ON DELETE CASCADE in D1.
+    const res = (await this.db
+      .prepare("DELETE FROM decks WHERE deleted_at IS NOT NULL AND deleted_at < ?")
+      .bind(cutoffIso)
+      .run()) as { meta?: { changes?: number } };
+    return res?.meta?.changes ?? 0;
+  }
+
+  async purgeFinishedJobsBefore(cutoffIso: string) {
+    const res = (await this.db
+      .prepare("DELETE FROM jobs WHERE status IN ('failed', 'cancelled') AND updated_at < ?")
+      .bind(cutoffIso)
+      .run()) as { meta?: { changes?: number } };
+    return res?.meta?.changes ?? 0;
   }
 }
 

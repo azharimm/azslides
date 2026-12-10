@@ -69,7 +69,17 @@ export interface AiUsage {
   dailySpent: number;
   dailyCap: number;
   date: string;
+  /** Phase 6: true in single-owner self-host mode (no sponsor free credit). */
+  selfHost?: boolean;
+  freeEnabled?: boolean;
 }
+
+export interface ServerMeta {
+  selfHost: boolean;
+  freeEnabled: boolean;
+}
+
+export const apiGetMeta = () => aiFetch<ServerMeta>("/meta");
 
 async function aiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: "include", ...init });

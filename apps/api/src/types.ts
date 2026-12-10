@@ -25,6 +25,10 @@ export interface ApiEnv {
   AUTH_REDIRECT_URI?: string;
   WEB_ORIGIN?: string;
   ALLOW_DEV_LOGIN?: string;
+  /** Self-host owner email for the single local workspace account. */
+  SELF_HOST_OWNER_EMAIL?: string;
+  /** SQLite file path (Bun/Docker self-host only; Workers uses D1). */
+  SQLITE_PATH?: string;
   KEY_ENCRYPTION_SECRET?: string;
   DAILY_FREE_CAP_UNITS?: string;
   AI?: { run(model: string, inputs: Record<string, unknown>): Promise<unknown> };
@@ -66,6 +70,8 @@ export interface SessionRecord {
 
 export interface UserStore {
   findUserByGoogleSub(sub: string): Promise<UserRecord | null>;
+  findUserByEmail(email: string): Promise<UserRecord | null>;
+  countUsers(): Promise<number>;
   findUserById(id: string): Promise<UserRecord | null>;
   createUser(data: Omit<UserRecord, "id" | "createdAt">): Promise<UserRecord>;
   updateUser(id: string, patch: Partial<UserRecord>): Promise<UserRecord | null>;
@@ -75,6 +81,8 @@ export interface UserStore {
   revokeSession(id: string): Promise<void>;
   revokeAllSessions(userId: string): Promise<void>;
   bumpKeyEpoch(sessionId: string): Promise<number>;
+  /** Phase 6 cron: delete revoked/expired sessions older than the cutoff. */
+  purgeStaleSessionsBefore(cutoffIso: string): Promise<number>;
 }
 
 export interface ApiVariables {

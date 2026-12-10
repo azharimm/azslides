@@ -35,6 +35,12 @@ export class InMemoryStore implements UserStore {
   async findUserByGoogleSub(sub: string) {
     return [...this.users.values()].find((u) => u.googleSub === sub) ?? null;
   }
+  async findUserByEmail(email: string) {
+    return [...this.users.values()].find((u) => u.email === email) ?? null;
+  }
+  async countUsers() {
+    return this.users.size;
+  }
   async findUserById(id: string) {
     return this.users.get(id) ?? null;
   }
@@ -80,6 +86,19 @@ export class InMemoryStore implements UserStore {
     s.keyEpoch = (s.keyEpoch ?? 0) + 1;
     return s.keyEpoch;
   }
+  async purgeStaleSessionsBefore(cutoffIso: string) {
+    let n = 0;
+    for (const [sid, s] of this.sessions) {
+      const stale =
+        (s.revokedAt !== null && s.revokedAt < cutoffIso) ||
+        new Date(s.expiresAt).getTime() < new Date(cutoffIso).getTime();
+      if (stale) {
+        this.sessions.delete(sid);
+        n++;
+      }
+    }
+    return n;
+  }
 }
 
 export class D1Store implements UserStore {
@@ -91,6 +110,17 @@ export class D1Store implements UserStore {
       .bind(sub)
       .first<UserRow>();
     return row ? rowToUser(row) : null;
+  }
+  async findUserByEmail(email: string) {
+    const row = await this.db
+      .prepare("SELECT * FROM users WHERE email = ?")
+      .bind(email)
+      .first<UserRow>();
+    return row ? rowToUser(row) : null;
+  }
+  async countUsers() {
+    const row = await this.db.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>();
+    return Number(row?.n ?? 0);
   }
   async findUserById(id: string) {
     const row = await this.db.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<UserRow>();
@@ -183,6 +213,15 @@ export class D1Store implements UserStore {
       .prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
       .bind(new Date().toISOString(), userId)
       .run();
+  }
+  async purgeStaleSessionsBefore(cutoffIso: string) {
+    const res = (await this.db
+      .prepare(
+        "DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at < ?) OR expires_at < ?",
+      )
+      .bind(cutoffIso, cutoffIso)
+      .run()) as { meta?: { changes?: number } };
+    return res?.meta?.changes ?? 0;
   }
 }
 

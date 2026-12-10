@@ -8,7 +8,8 @@ Licence: MIT.
 
 ## Status
 
-**Phase 3 done** (see `docs/DEV_PLAN_AzSlides.md` for the full plan):
+**Phase 6 done** (see `docs/DEV_PLAN_AzSlides.md` for the full plan;
+QA matrix in `docs/QA_PHASE6.md`, numbers in `docs/BENCHMARK.md`):
 
 - Bun workspace monorepo: `apps/web`, `apps/api`, `packages/shared`, `packages/pptx`
 - Cloudflare Workers Free skeleton (`wrangler.jsonc`: D1 + KV + Queues + Cron, placeholder IDs for local dev)
@@ -45,6 +46,12 @@ Licence: MIT.
 - Atomic free-credit ledger (`available|reserved|used`) with idempotency
   keys, a global daily cap, and KV rate limiting; Settings tabs for
   Provider (6-card grid + Forget-key confirmation) and Usage
+- Dashboard, new-deck flow with outline review, Cloudflare Queue AI jobs,
+  per-slide editor with AI revise (Before/After + snapshot undo), presenter
+  mode, and the final PPTX export modal (overflow gate, no PDF/ZIP)
+- Phase 6 hardening: daily cron retention cleanup (failed jobs and deleted
+  decks >24h, diagnostic metadata and stale sessions >7d), security headers,
+  IDOR/injection/key-leak audit tests, and benchmarks (`bun run bench`)
 
 ## Develop
 
@@ -70,6 +77,20 @@ development uses the dev-login button instead.
 BYOK encryption needs `KEY_ENCRYPTION_SECRET` in the environment (the local
 Bun dev server falls back to a clearly-marked dev-only secret). The daily
 free-generation cap is `DAILY_FREE_CAP_UNITS` (default 200).
+
+## Self-host (Docker, no Chromium)
+
+Single-owner workspace: no public registration and no sponsor free credit,
+BYOK only. Three steps:
+
+```bash
+cp .env.example .env   # then set KEY_ENCRYPTION_SECRET (openssl rand -hex 32)
+docker compose up -d --build
+# open http://localhost:8080 and sign in as the local owner, add your AI key in Settings
+```
+
+Data (SQLite + BYOK cache) lives in the `azslides-data` volume. The API runs
+the same D1 migrations against SQLite automatically on first start.
 
 ## Roadmap
 

@@ -1,0 +1,36 @@
+# AzSlides self-host stack (lightweight, no Chromium):
+# web (static SPA + proxy) -> api (Bun/Hono + SQLite on a volume).
+# Usage: cp .env.example .env  (set KEY_ENCRYPTION_SECRET), then:
+#   docker compose up -d --build
+# Open http://localhost:8080 and sign in as the local owner.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      SELF_HOST: "true"
+      ALLOW_DEV_LOGIN: "true"
+      KEY_ENCRYPTION_SECRET: "${KEY_ENCRYPTION_SECRET:?Set KEY_ENCRYPTION_SECRET in .env (openssl rand -hex 32)}"
+      SELF_HOST_OWNER_EMAIL: "${SELF_HOST_OWNER_EMAIL:-owner@selfhost.local}"
+      SQLITE_PATH: /data/azslides.db
+      PORT: "3000"
+    volumes:
+      - azslides-data:/data
+    expose:
+      - "3000"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      API_ORIGIN: http://api:3000
+      WEB_PORT: "4173"
+    ports:
+      - "${WEB_PORT:-8080}:4173"
+    depends_on:
+      - api
+
+volumes:
+  azslides-data:

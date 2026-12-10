@@ -27,6 +27,11 @@ export interface AiStore {
   release(userId: string, jobId: string, idemKey: string): Promise<ReserveResult>;
   getDaily(date: string, cap: number): Promise<DailyBudgetRecord>;
   trySpendDaily(date: string, units: number, cap: number): Promise<boolean>;
+  /** Phase 6 cron: diagnostic metadata (idempotency ops, old daily rows) older than 7 days. */
+  purgeDiagnosticsBefore(
+    cutoffIso: string,
+    cutoffDate: string,
+  ): Promise<{ ops: number; daily: number }>;
 }
 
 interface OpRecord {
@@ -35,6 +40,7 @@ interface OpRecord {
   jobId: string;
   action: string;
   outcome: string;
+  createdAt: string;
 }
 
 const nowIso = () => new Date().toISOString();
@@ -77,7 +83,14 @@ export class InMemoryAiStore implements AiStore {
     l.status = "reserved";
     l.activeJobId = jobId;
     l.updatedAt = nowIso();
-    this.ops.set(opKey, { key: opKey, userId, jobId, action: "reserve", outcome: "reserved" });
+    this.ops.set(opKey, {
+      key: opKey,
+      userId,
+      jobId,
+      action: "reserve",
+      outcome: "reserved",
+      createdAt: nowIso(),
+    });
     return { ok: true, replay: false };
   }
 
@@ -89,7 +102,14 @@ export class InMemoryAiStore implements AiStore {
       return { ok: false, reason: "not_reserved" };
     l.status = "used";
     l.updatedAt = nowIso();
-    this.ops.set(opKey, { key: opKey, userId, jobId, action: "consume", outcome: "used" });
+    this.ops.set(opKey, {
+      key: opKey,
+      userId,
+      jobId,
+      action: "consume",
+      outcome: "used",
+      createdAt: nowIso(),
+    });
     return { ok: true, replay: false };
   }
 
@@ -102,7 +122,14 @@ export class InMemoryAiStore implements AiStore {
     l.status = "available";
     l.activeJobId = null;
     l.updatedAt = nowIso();
-    this.ops.set(opKey, { key: opKey, userId, jobId, action: "release", outcome: "available" });
+    this.ops.set(opKey, {
+      key: opKey,
+      userId,
+      jobId,
+      action: "release",
+      outcome: "available",
+      createdAt: nowIso(),
+    });
     return { ok: true, replay: false };
   }
 
@@ -123,6 +150,24 @@ export class InMemoryAiStore implements AiStore {
     void d;
     return true;
   }
+
+  async purgeDiagnosticsBefore(cutoffIso: string, cutoffDate: string) {
+    let ops = 0;
+    for (const [key, op] of this.ops) {
+      if (op.createdAt < cutoffIso) {
+        this.ops.delete(key);
+        ops++;
+      }
+    }
+    let daily = 0;
+    for (const date of this.daily.keys()) {
+      if (date < cutoffDate) {
+        this.daily.delete(date);
+        daily++;
+      }
+    }
+    return { ops, daily };
+  }
 }
 
 type RunResult = { meta?: { changes?: number } };
@@ -134,18 +179,7 @@ function changesOf(result: unknown): number {
 export class D1AiStore implements AiStore {
   constructor(private db: D1DatabaseLike) {}
 
-  async ensureLedger(userId: string) {
-    await this.db
-      .prepare(
-        "INSERT INTO credit_ledger (user_id, status, active_job_id, updated_at) VALUES (?, 'available', NULL, ?) ON CONFLICT(user_id) DO NOTHING",
-      )
-      .bind(userId, nowIso())
-      .run();
-    return this.getLedger(userId);
-  }
-
-  async getLedger(userId: string) {
-    await this.ensureLedger(userId).catch(() => undefined);
+  private async fetchLedgerRow(userId: string): Promise<LedgerRecord> {
     const row = await this.db
       .prepare(
         "SELECT user_id AS userId, status, active_job_id AS activeJobId, updated_at AS updatedAt FROM credit_ledger WHERE user_id = ?",
@@ -155,6 +189,28 @@ export class D1AiStore implements AiStore {
     return (
       row ?? { userId, status: "available" as CreditStatus, activeJobId: null, updatedAt: nowIso() }
     );
+  }
+
+  async ensureLedger(userId: string) {
+    await this.db
+      .prepare(
+        "INSERT INTO credit_ledger (user_id, status, active_job_id, updated_at) VALUES (?, 'available', NULL, ?) ON CONFLICT(user_id) DO NOTHING",
+      )
+      .bind(userId, nowIso())
+      .run();
+    return this.fetchLedgerRow(userId);
+  }
+
+  async getLedger(userId: string) {
+    const existing = await this.fetchLedgerRow(userId);
+    if (existing.updatedAt === nowIso()) return existing;
+    // fetchLedgerRow returns a fresh default when no row exists; ensure the row.
+    const row = await this.db
+      .prepare("SELECT user_id FROM credit_ledger WHERE user_id = ?")
+      .bind(userId)
+      .first();
+    if (!row) await this.ensureLedger(userId);
+    return this.fetchLedgerRow(userId);
   }
 
   private async recordOp(op: OpRecord) {
@@ -193,7 +249,14 @@ export class D1AiStore implements AiStore {
       const l = await this.getLedger(userId);
       return { ok: false, reason: l.status === "used" ? "used" : "reserved" };
     }
-    await this.recordOp({ key: opKey, userId, jobId, action: "reserve", outcome: "reserved" });
+    await this.recordOp({
+      key: opKey,
+      userId,
+      jobId,
+      action: "reserve",
+      outcome: "reserved",
+      createdAt: nowIso(),
+    });
     return { ok: true, replay: false };
   }
 
@@ -206,7 +269,14 @@ export class D1AiStore implements AiStore {
       .bind(nowIso(), userId, jobId)
       .run();
     if (changesOf(res) === 1) {
-      await this.recordOp({ key: opKey, userId, jobId, action: "consume", outcome: "used" });
+      await this.recordOp({
+        key: opKey,
+        userId,
+        jobId,
+        action: "consume",
+        outcome: "used",
+        createdAt: nowIso(),
+      });
       return { ok: true, replay: false };
     }
     if (await this.hasOp(opKey)) return { ok: true, replay: true };
@@ -222,7 +292,14 @@ export class D1AiStore implements AiStore {
       .bind(nowIso(), userId, jobId)
       .run();
     if (changesOf(res) === 1) {
-      await this.recordOp({ key: opKey, userId, jobId, action: "release", outcome: "available" });
+      await this.recordOp({
+        key: opKey,
+        userId,
+        jobId,
+        action: "release",
+        outcome: "available",
+        createdAt: nowIso(),
+      });
       return { ok: true, replay: false };
     }
     if (await this.hasOp(opKey)) return { ok: true, replay: true };
@@ -254,6 +331,18 @@ export class D1AiStore implements AiStore {
       .bind(units, date, units)
       .run();
     return changesOf(res) === 1;
+  }
+
+  async purgeDiagnosticsBefore(cutoffIso: string, cutoffDate: string) {
+    const opsRes = await this.db
+      .prepare("DELETE FROM idempotency_ops WHERE created_at < ?")
+      .bind(cutoffIso)
+      .run();
+    const dailyRes = await this.db
+      .prepare("DELETE FROM daily_budget WHERE date_utc < ?")
+      .bind(cutoffDate)
+      .run();
+    return { ops: changesOf(opsRes), daily: changesOf(dailyRes) };
   }
 }
 

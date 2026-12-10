@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { pingProvider } from "./ai-service.ts";
 import { type AiStore, getAiStore, todayUtc } from "./ai-store.ts";
 import { type ByokContext, deleteByok, loadByok, saveByok, touchByok } from "./byok.ts";
+import { isSelfHost } from "./job-service.ts";
 import { getKv } from "./kv.ts";
 import {
   PROVIDER_IDS,
@@ -20,6 +21,7 @@ export interface AiRouteOptions {
   encryptionSecret?: string;
   fetchFn?: typeof fetch;
   dailyCapDefault?: number;
+  selfHost?: boolean;
 }
 
 type Vars = ApiVariables;
@@ -176,11 +178,14 @@ export function registerAiRoutes(
     const cap = Number(c.env?.DAILY_FREE_CAP_UNITS ?? options.dailyCapDefault ?? 200);
     const ledger = await aiStore.ensureLedger(user.id);
     const daily = await aiStore.getDaily(todayUtc(), Number.isFinite(cap) && cap > 0 ? cap : 200);
+    const selfHost = isSelfHost(c.env, options.selfHost);
     return c.json({
       creditStatus: ledger.status,
       dailySpent: daily.spent,
       dailyCap: daily.cap,
       date: daily.date,
+      selfHost,
+      freeEnabled: !selfHost,
     });
   });
 

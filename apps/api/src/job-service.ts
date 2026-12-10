@@ -24,6 +24,8 @@ export interface JobRuntimeOptions {
   queue?: JobQueueLike;
   /** undefined = read sponsor creds from env; null = free trial unavailable. */
   sponsorCreds?: ProviderCreds | null;
+  /** Phase 6 self-host: no public registration, no sponsor free credit, BYOK only. */
+  selfHost?: boolean;
 }
 
 export interface JobDeps {
@@ -34,6 +36,7 @@ export interface JobDeps {
   fetchFn?: typeof fetch;
   dailyCap: number;
   sponsorCreds: ProviderCreds | null;
+  selfHost: boolean;
 }
 
 export function sponsorCredsFromEnv(env: ApiEnv | undefined): ProviderCreds | null {
@@ -54,8 +57,13 @@ export function sponsorCredsFromEnv(env: ApiEnv | undefined): ProviderCreds | nu
   return creds;
 }
 
+export function isSelfHost(env: ApiEnv | undefined, override?: boolean): boolean {
+  return override ?? env?.SELF_HOST === "true";
+}
+
 export function resolveJobDeps(env: ApiEnv | undefined, options: JobRuntimeOptions = {}): JobDeps {
   const capRaw = Number(env?.DAILY_FREE_CAP_UNITS ?? options.dailyCapDefault ?? 200);
+  const selfHost = isSelfHost(env, options.selfHost);
   return {
     deckStore: options.deckStore ?? getDeckStore(env?.DB),
     aiStore: options.aiStore ?? getAiStore(env?.DB),
@@ -63,8 +71,13 @@ export function resolveJobDeps(env: ApiEnv | undefined, options: JobRuntimeOptio
     secret: options.encryptionSecret ?? env?.KEY_ENCRYPTION_SECRET ?? "",
     fetchFn: options.fetchFn,
     dailyCap: Number.isFinite(capRaw) && capRaw > 0 ? capRaw : 200,
-    sponsorCreds:
-      options.sponsorCreds !== undefined ? options.sponsorCreds : sponsorCredsFromEnv(env),
+    // Self-host has no sponsor free credit: BYOK only (dev plan F17).
+    sponsorCreds: selfHost
+      ? null
+      : options.sponsorCreds !== undefined
+        ? options.sponsorCreds
+        : sponsorCredsFromEnv(env),
+    selfHost,
   };
 }
 

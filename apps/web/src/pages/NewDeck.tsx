@@ -133,7 +133,8 @@ export function NewDeckPage() {
   const creditStatus = usage?.creditStatus ?? "available";
   const dailyPaused =
     usage !== null && usage.dailySpent >= usage.dailyCap && creditStatus === "available";
-  const canFree = creditStatus === "available" || creditStatus === "reserved";
+  const selfHost = usage?.selfHost === true || usage?.freeEnabled === false;
+  const canFree = !selfHost && (creditStatus === "available" || creditStatus === "reserved");
   const hasKey = aiKey?.active === true;
 
   const applyDeckAndJob = useCallback((d: DeckInfo | null, j: JobInfo | null) => {
@@ -163,7 +164,9 @@ export function NewDeckPage() {
         if (cancelled) return;
         setUsage(u);
         setAiKey(k);
-        if (u.creditStatus !== "available" && u.creditStatus !== "reserved" && k.active) {
+        if (u.selfHost === true || u.freeEnabled === false) {
+          setSource("byok");
+        } else if (u.creditStatus !== "available" && u.creditStatus !== "reserved" && k.active) {
           setSource("byok");
         }
       } catch {
@@ -681,9 +684,11 @@ export function NewDeckPage() {
                 </b>
                 <small className="block" style={{ color: "var(--ink-soft)" }}>
                   {!canFree
-                    ? dailyPaused
-                      ? t(lang, "new.freePaused")
-                      : t(lang, "new.freeUsed")
+                    ? selfHost
+                      ? t(lang, "new.freeSelfHost")
+                      : dailyPaused
+                        ? t(lang, "new.freePaused")
+                        : t(lang, "new.freeUsed")
                     : t(lang, "new.freeNote")}
                 </small>
               </span>

@@ -40,6 +40,8 @@ function codeStatus(code: string): 400 | 401 | 404 | 409 | 413 | 429 | 503 {
     case "paused":
     case "config":
       return 503;
+    case "self_host":
+      return 409;
     case "deck_limit":
     case "credit_used":
     case "credit_reserved":
@@ -144,6 +146,7 @@ async function checkSourceAvailable(
   source: "free" | "byok",
 ): Promise<string | null> {
   if (source === "byok") return (await hasActiveByok(deps, user, session)) ? null : "no_key";
+  if (deps.selfHost) return "self_host";
   if (!deps.sponsorCreds) return "config";
   const ledger = await deps.aiStore.getLedger(user.id);
   if (ledger.status === "used") return "credit_used";
@@ -211,6 +214,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     if (input.source === "byok") {
       if (!(await hasActiveByok(deps, user, session))) return c.json({ code: "no_key" }, 409);
     } else {
+      if (deps.selfHost) return c.json({ code: "self_host" }, 409);
       if (!deps.sponsorCreds) return c.json({ code: "config" }, 503);
       const ledger = await deps.aiStore.getLedger(user.id);
       if (ledger.status === "used") return c.json({ code: "credit_used" }, 409);
@@ -504,6 +508,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       const code = await checkSourceAvailable(deps, user, session, "free");
       const heldByThisDeck = Boolean(deck.creditJobId);
       if (code && !heldByThisDeck) return c.json({ code }, codeStatus(code));
+      if (deps.selfHost) return c.json({ code: "self_host" }, 409);
       if (!deps.sponsorCreds) return c.json({ code: "config" }, 503);
     }
 
@@ -667,6 +672,8 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
 
     if (job.source === "byok") {
       if (!(await hasActiveByok(deps, user, session))) return c.json({ code: "no_key" }, 409);
+    } else if (deps.selfHost) {
+      return c.json({ code: "self_host" }, 409);
     } else if (!deps.sponsorCreds) {
       return c.json({ code: "config" }, 503);
     }

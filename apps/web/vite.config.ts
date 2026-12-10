@@ -26,6 +26,7 @@ export default defineConfig({
         },
       },
       "/health": api,
+      "/meta": api,
       "/settings": {
         target: api,
         bypass(req) {
