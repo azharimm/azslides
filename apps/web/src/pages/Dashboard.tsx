@@ -194,7 +194,7 @@ export function DashboardPage() {
   };
 
   const deckHref = (deck: DeckInfo) =>
-    deck.status === "ready" ? `/deck/${deck.id}` : `/new?deck=${deck.id}`;
+    deck.status === "ready" ? `/deck/${deck.id}` : `/new?deck=${deck.id}&resume=1`;
 
   const banners = (
     <>

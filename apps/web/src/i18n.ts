@@ -295,8 +295,7 @@ const en = {
   "new.byokTitle": "Use your own API key",
   "new.byokReady": "ready",
   "new.byokNotSet": "Not set",
-  "new.byokNote":
-    "Add a key from one of 6 providers for your signed-in session. It won't use your free credit.",
+  "new.byokNote": "Add a key from one of 6 providers for your signed-in session.",
   "new.addKey": "Add API key",
   "new.beforeGenerate": "Before you generate",
   "new.characters": "characters",
@@ -338,7 +337,7 @@ const en = {
   "new.layoutAuto": "Auto — let AI choose",
   "new.layoutAutoBadge": "Default",
   "new.layoutAutoBody":
-    "AI picks a layout per slide from its content and avoids repeating the same layout back-to-back.",
+    "AI picks a layout per slide from its content (title, bullets, two-column, code, quote…) and avoids repeating the same layout back-to-back.",
   "new.layoutManual": "Same layout for every slide",
   "new.layoutManualBody": "Pick one layout yourself. You can still change any slide later.",
   "new.createOutline": "Create outline",
@@ -750,6 +749,47 @@ const en = {
   "usage.free4": "Failed or cancelled generations",
   "usage.hostedNote":
     "The hosted app also applies per-account rate limits and a daily budget for free presentations. When that budget is reached, the free trial pauses for the day — your own key keeps working.",
+
+  "new.notesSafe":
+    "Treated as content only — instructions inside your notes won't change how the app behaves.",
+  "new.fileNote": "File upload (PDF, DOCX, PPTX) and URL import aren't available yet.",
+  "new.autoLayout": "Auto layout",
+  "new.autoTag": "AUTO",
+  "new.billedBy": "Billed by {provider}. Won't use your free credit.",
+  "new.keyRequired": "You'll need an active key before generating.",
+  "new.freeUsedTitle": "Your free AI presentation has been used.",
+  "new.freeUsedBody":
+    "Use your own API key to create another deck. AI usage is billed by your chosen provider.",
+  "new.useOwnKey": "Use your own API key",
+  "new.officialPricing": "Official pricing",
+  "new.aiUsageNote":
+    "AI usage is billed by your chosen provider. We don't show an estimate until the model's price is confirmed.",
+  "new.failSafe": "If anything fails, your free credit isn't used and your input is kept.",
+  "new.providerRuns": "Provider: {provider} · tested text model",
+  "new.platformRuns": "Runs on the platform's tested model",
+  "new.addSlideHint": "Adding a slide changes your count to {n}.",
+  "new.newOutlineNote":
+    "Needs your own API key — alternative outlines aren't part of the free trial.",
+  "new.freePausedBody":
+    "The free trial is temporarily unavailable because today's shared budget is used up. Your credit stays yours — wait and try later, or use your own key.",
+
+  "job.cancelShort": "Cancel",
+  "job.reason.invalid":
+    "The AI result didn't pass our structure checks, even after one automatic repair.",
+  "job.reason.render": "The slides were written, but the preview couldn't be rendered.",
+  "job.reason.timeout": "The provider took too long to respond.",
+  "job.retrySame":
+    "Trying again continues this same job — it doesn't create a new credit or a second deck.",
+  "job.tempCleanup": "Temporary files from this attempt are cleaned up within 24 hours.",
+  "job.ownKeyTitle": "Using your own key? Errors look like this",
+  "job.ownKeyBody":
+    "Shown when a job runs on your key. Raw provider responses and your key are never displayed.",
+
+  "deck.doneWarn": "{n} slide has too much content. It's flagged in the editor.",
+  "deck.doneReview": "Review facts and examples before presenting.",
+  "deck.nowUsed":
+    "Your free AI presentation is now used. Editing, presenting and downloads stay free.",
+  "deck.present": "Present",
 };
 
 export type StringKey = keyof typeof en;
@@ -1051,8 +1091,7 @@ const id: Record<StringKey, string> = {
   "new.byokTitle": "Gunakan API key sendiri",
   "new.byokReady": "siap",
   "new.byokNotSet": "Belum diatur",
-  "new.byokNote":
-    "Tambahkan key dari salah satu 6 provider untuk sesi login-mu. Jatah gratismu tidak terpakai.",
+  "new.byokNote": "Tambahkan key dari salah satu 6 provider untuk sesi login-mu.",
   "new.addKey": "Tambah API key",
   "new.beforeGenerate": "Sebelum generate",
   "new.characters": "karakter",
@@ -1094,7 +1133,7 @@ const id: Record<StringKey, string> = {
   "new.layoutAuto": "Otomatis — biarkan AI memilih",
   "new.layoutAutoBadge": "Default",
   "new.layoutAutoBody":
-    "AI memilih layout tiap slide dari isinya dan menghindari layout yang sama berturut-turut.",
+    "AI memilih layout tiap slide dari isinya (judul, poin, dua kolom, kode, kutipan…) dan menghindari layout yang sama berturut-turut.",
   "new.layoutManual": "Layout sama untuk semua slide",
   "new.layoutManualBody": "Pilih satu layout sendiri. Kamu tetap bisa mengubah tiap slide nanti.",
   "new.createOutline": "Buat kerangka",
@@ -1511,6 +1550,47 @@ const id: Record<StringKey, string> = {
   "usage.free4": "Generate yang gagal atau dibatalkan",
   "usage.hostedNote":
     "Aplikasi hosted juga menerapkan rate limit per akun dan anggaran harian untuk presentasi gratis. Saat anggaran habis, percobaan gratis dijeda hari itu — key sendiri tetap berfungsi.",
+
+  "new.notesSafe":
+    "Diperlakukan sebagai isi saja — instruksi di dalam catatan tidak mengubah perilaku aplikasi.",
+  "new.fileNote": "Unggah file (PDF, DOCX, PPTX) dan impor URL belum tersedia.",
+  "new.autoLayout": "Layout otomatis",
+  "new.autoTag": "AUTO",
+  "new.billedBy": "Ditagih oleh {provider}. Tidak memakai jatah gratis.",
+  "new.keyRequired": "Kamu butuh key aktif sebelum generate.",
+  "new.freeUsedTitle": "Presentasi AI gratismu sudah terpakai.",
+  "new.freeUsedBody":
+    "Gunakan API key sendiri untuk membuat deck lain. Biaya AI ditagihkan oleh penyedia pilihanmu.",
+  "new.useOwnKey": "Gunakan API key sendiri",
+  "new.officialPricing": "Harga resmi",
+  "new.aiUsageNote":
+    "Biaya AI ditagihkan oleh penyedia pilihanmu. Kami tidak menampilkan estimasi sampai harga model terkonfirmasi.",
+  "new.failSafe": "Jika ada yang gagal, jatah gratismu tidak terpakai dan inputmu disimpan.",
+  "new.providerRuns": "Penyedia: {provider} · model teks teruji",
+  "new.platformRuns": "Berjalan dengan model teruji milik platform",
+  "new.addSlideHint": "Menambah slide mengubah jumlah menjadi {n}.",
+  "new.newOutlineNote":
+    "Butuh API key sendiri — kerangka alternatif tidak termasuk percobaan gratis.",
+  "new.freePausedBody":
+    "Percobaan gratis sementara tidak tersedia karena anggaran bersama hari ini habis. Jatahmu tetap milikmu — tunggu dan coba nanti, atau pakai key sendiri.",
+
+  "job.cancelShort": "Batalkan",
+  "job.reason.invalid":
+    "Hasil AI tidak lolos pemeriksaan struktur, bahkan setelah satu perbaikan otomatis.",
+  "job.reason.render": "Slide sudah ditulis, tetapi preview gagal dirender.",
+  "job.reason.timeout": "Penyedia terlalu lama merespons.",
+  "job.retrySame":
+    "Mencoba lagi melanjutkan pekerjaan yang sama — tidak membuat jatah baru atau deck kedua.",
+  "job.tempCleanup": "File sementara dari percobaan ini dibersihkan dalam 24 jam.",
+  "job.ownKeyTitle": "Pakai key sendiri? Error tampil seperti ini",
+  "job.ownKeyBody":
+    "Tampil saat pekerjaan berjalan dengan key-mu. Respons mentah penyedia dan key-mu tidak pernah ditampilkan.",
+
+  "deck.doneWarn": "{n} slide terlalu padat. Ditandai di editor.",
+  "deck.doneReview": "Tinjau fakta dan contoh sebelum presentasi.",
+  "deck.nowUsed":
+    "Presentasi AI gratismu kini terpakai. Edit, presentasi, dan unduhan tetap gratis.",
+  "deck.present": "Presentasikan",
 };
 
 export const STRINGS: Record<Lang, Record<StringKey, string>> = { en, id };

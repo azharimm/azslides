@@ -13,6 +13,7 @@
 // Output: parity-out/<shot>.png + parity-out/report.json
 //         (status ok | blocked + reason; blocked states keep their png when taken)
 
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -23,21 +24,84 @@ const DESIGN_DIR = process.env.DESIGN_DIR ?? "/data/shared_openbot_data/azslides
 const OUT = new URL("../parity-out", import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 
+// The daily free budget is global (spent_units is a single row per UTC day), so
+// the seed's "paused" user cannot be told apart from the "available" user via
+// the API alone. Toggle the shared row per capture: exhausted for `*-paused`
+// screens, reset otherwise. Skipped silently when SQLITE_PATH is not provided.
+const SQLITE_PATH = process.env.SQLITE_PATH;
+let parityDb = null;
+if (SQLITE_PATH && existsSync(SQLITE_PATH)) {
+  try {
+    parityDb = new Database(SQLITE_PATH);
+    parityDb.exec("PRAGMA busy_timeout = 4000");
+  } catch {
+    parityDb = null;
+  }
+}
+const TODAY_UTC = new Date().toISOString().slice(0, 10);
+function setDailyBudget(paused) {
+  if (!parityDb) return;
+  try {
+    parityDb
+      .query(
+        "INSERT INTO daily_budget (date_utc, spent_units, cap_units) VALUES (?, 0, 200) ON CONFLICT(date_utc) DO NOTHING",
+      )
+      .run(TODAY_UTC);
+    if (paused) {
+      parityDb
+        .query("UPDATE daily_budget SET spent_units = cap_units WHERE date_utc = ?")
+        .run(TODAY_UTC);
+    } else {
+      parityDb.query("UPDATE daily_budget SET spent_units = 0 WHERE date_utc = ?").run(TODAY_UTC);
+    }
+  } catch {
+    /* best effort — never fail a capture because of the toggle */
+  }
+}
+
 const RUN_TAG = String(Date.now());
 const USERS = {
   a: "parity-a@example.com", // seeded decks, free credit used
   b: "parity-b@example.com", // empty, credit available
   c: "parity-c@example.com", // 20 decks (limit)
   d: "parity-d@example.com", // daily cap exhausted (paused)
+  e: "parity-e@example.com", // draft outline, free credit still available
 };
 const DECKS = {
   authTech: "deck-auth-tech",
   lessonEn: "deck-lesson-en",
   overflow: "deck-overflow",
   outline: "deck-outline",
+  outlineAvail: "deck-outline-avail",
 };
 
 class Blocked extends Error {}
+
+// Sample content from the design mockup (new.js S defaults). The design's input
+// screen is captured with these filled, so the live harness reproduces them to
+// compare layout rather than an artificially empty form. Notes stay Indonesian
+// (design constant); audience/goal follow the UI language.
+const DESIGN_NOTES =
+  "Sesi komunitas 15 menit: autentikasi web untuk developer pemula.\n" +
+  "- beda autentikasi & otorisasi\n" +
+  "- alur login: browser → server → sesi\n" +
+  "- jangan simpan password mentah (kasih contoh kode hash)\n" +
+  "- sesi vs token, bandingkan secara netral\n" +
+  "- kesalahan umum yang sering terjadi\n" +
+  "- checklist singkat sebelum rilis";
+const DESIGN_AUD = (lang) => (lang === "id" ? "Developer pemula" : "Beginner developers");
+const DESIGN_GOAL = (lang) => (lang === "id" ? "Menjelaskan dasar" : "Explain the basics");
+
+async function fillDesignInput(page, lang) {
+  const ta = page.locator("#deck-input, textarea").first();
+  if (await ta.isVisible().catch(() => false)) await ta.fill(DESIGN_NOTES);
+  const aud = page.locator("#aud");
+  if (await aud.isVisible().catch(() => false)) await aud.fill(DESIGN_AUD(lang));
+  const goal = page.locator("#goal");
+  if (await goal.isVisible().catch(() => false)) await goal.fill(DESIGN_GOAL(lang));
+  // The design shots have no field focused; drop the last focus ring.
+  await page.evaluate(() => document.activeElement?.blur?.());
+}
 
 function chromePath() {
   if (process.env.AZ_CHROME_PATH) return process.env.AZ_CHROME_PATH;
@@ -185,45 +249,53 @@ const CAPTURES = {
     await deckMenuAction(p, ["Delete", "Hapus"]);
   },
 
-  "new-input": async (p) => {
+  "new-input": async (p, v) => {
     await login(p, USERS.b);
     await p.goto(`${WEB}/new`, { waitUntil: "load" });
-    await settle(p, 1200);
+    await settle(p, 800);
+    await fillDesignInput(p, v.lang);
+    await settle(p, 600);
   },
-  "new-input-deckid": async (p) => {
-    await CAPTURES["new-input"](p);
+  "new-input-deckid": async (p, v) => {
+    await CAPTURES["new-input"](p, v);
   }, // deckLang=id set via init script
-  "new-input-over": async (p) => {
-    await CAPTURES["new-input"](p);
-    // Design over-limit state is Notes mode; live Topic mode is a text input.
+  "new-input-over": async (p, v) => {
+    await CAPTURES["new-input"](p, v);
+    // Design over-limit state is Notes mode with the sample text repeated.
     await clickText(p, ["Notes"]);
     await settle(p, 400);
     const ta = p.locator('textarea, input[placeholder*="Web authentication"]').first();
     if (!(await ta.isVisible().catch(() => false)))
       throw new Blocked("new-deck notes textarea / topic input not found");
-    await ta.fill("a".repeat(12001));
+    await ta.fill(`${DESIGN_NOTES}\n`.repeat(40).slice(0, 12480));
     await settle(p, 600);
   },
-  "new-input-used": async (p) => {
+  "new-input-used": async (p, v) => {
     await login(p, USERS.a);
     await p.goto(`${WEB}/new`, { waitUntil: "load" });
-    await settle(p, 1200);
+    await settle(p, 800);
+    await fillDesignInput(p, v.lang);
+    await settle(p, 600);
   },
-  "new-input-paused": async (p) => {
+  "new-input-paused": async (p, v) => {
     await login(p, USERS.d);
     await p.goto(`${WEB}/new`, { waitUntil: "load" });
-    await settle(p, 1200);
+    await settle(p, 800);
+    await fillDesignInput(p, v.lang);
+    await settle(p, 600);
   },
   "new-input-key": async () => {
     throw new Blocked("needs an active BYOK key (no valid provider key in dev env)");
   },
   "new-outline": async (p) => {
-    await login(p, USERS.a);
-    await p.goto(`${WEB}/new?deck=${DECKS.outline}`, { waitUntil: "load" });
+    await login(p, USERS.e);
+    await p.goto(`${WEB}/new?deck=${DECKS.outlineAvail}`, { waitUntil: "load" });
     await settle(p, 1500);
   },
   "new-outline-resume": async (p) => {
-    await CAPTURES["new-outline"](p);
+    await login(p, USERS.e);
+    await p.goto(`${WEB}/new?deck=${DECKS.outlineAvail}&resume=1`, { waitUntil: "load" });
+    await settle(p, 1500);
   },
   "new-outline-gen": async () => {
     throw new Blocked(
@@ -529,10 +601,27 @@ for (const job of jobs) {
       { theme: job.theme, lang: job.lang, deckLang: job.deckLang },
     );
     const page = await ctx.newPage();
+    setDailyBudget(job.screen.includes("paused"));
     await fn(page, job);
     const file = `${job.shot}.png`;
     // Mirror shoot.py: mobile variants are full-page except the presenter.
     const fullPage = job.full || (job.mobile && !job.screen.startsWith("pr"));
+    if (fullPage) {
+      // shoot.py pre-scrolls the page (lazy/entrance animations) then returns to
+      // the top, and unfixes the bottom nav so it lands in flow at the page end.
+      const h = await page.evaluate("document.body.scrollHeight");
+      for (let y = 0; y < h; y += 450) {
+        await page.evaluate((yy) => window.scrollTo(0, yy), y);
+        await page.waitForTimeout(70);
+      }
+      await page.waitForTimeout(800);
+      await page.evaluate("window.scrollTo(0, 0)");
+      await page.waitForTimeout(400);
+      await page.evaluate(() => {
+        const m = document.querySelector(".mnav");
+        if (m) m.style.position = "static";
+      });
+    }
     await page.screenshot({ path: join(OUT, file), fullPage });
     entry.file = file;
   } catch (e) {

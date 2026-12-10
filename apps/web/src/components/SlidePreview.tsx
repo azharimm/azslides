@@ -166,7 +166,7 @@ export function SlidePreview({
             {s.kick}
           </div>
         ) : null}
-        <h3 className="sl-t">{s.t}</h3>
+        <h2 className="sl-t">{s.t}</h2>
         <div className="sl-body" ref={bodyRef}>
           {body}
         </div>

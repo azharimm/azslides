@@ -289,30 +289,40 @@ berikutnya (design melemparkan menu ke `<body>`). Baris "Presentation language" 
 ditampilkan di tab Account karena mockup design juga tidak memuatnya (bahasa deck diatur di
 alur New presentation, fase P5).
 
-### P5 — Alur New presentation (1 hari)
+### P5 — Alur New presentation (1 hari) ✅ SELESAI 10 Dec 2026
 
 File design: `new.*` (state terbanyak: 11). File live: `pages/NewDeck.tsx`.
 
-- [ ] Header stepper (back, "New presentation", 1 Input — 2 Outline — 3 Slides),
+- [x] Header stepper (back, "New presentation", 1 Input — 2 Outline — 3 Slides),
       rail kanan lengket: kartu radio AI (gratis dengan badge Available/Reserved/Used/
       Paused/Self-host; key sendiri dengan status provider), "Before you generate"
       checklist dinamis (karakter, slide, format, model), kartu perisai, tombol
       "Create outline" gradien penuh.
-- [ ] Langkah input: kartu bernomor 1/2/3; segmented Topic/Notes; counter mono
+- [x] Langkah input: kartu bernomor 1/2/3; segmented Topic/Notes; counter mono
       `n / 12.000` (merah saat lebih); textarea mono; catatan "File upload… not available yet";
       chips audiens/tujuan; format: pemilih jumlah slide, segmented bahasa presentasi,
       radio layout **Auto — let AI choose (Default)** vs Same layout + dropdown,
       pemilih template 5 kolom dengan pratinjau cover.
-- [ ] State: `over` (error >12.000), `used` (key CTA menonjol), `paused` (banner),
+- [x] State: `over` (error >12.000), `used` (key CTA menonjol), `paused` (banner),
       `deckid` (UI EN, deck ID), `key` (key siap + catatan biaya per provider).
-- [ ] Outline-gen & gen: hero tahap (`genhero`) dengan teks tahap F04
+- [x] Outline-gen & gen: hero tahap (`genhero`) dengan teks tahap F04
       ("Checking structure" → …), bar progres, thumbnail muncul bertahap (`gthumbs`),
       `gen-preview` tahap akhir; fail: kartu gagal + "credit not used" + daftar error key;
       done: `donebox` "Deck ready" → Open editor.
-- [ ] Outline review: chip layout per slide + badge Auto, dropdown override per slide
+- [x] Outline review: chip layout per slide + badge Auto, dropdown override per slide
       (cover/closing tetap), grip seret + tombol naik/turun, edit judul/tujuan,
       tambah/hapus dalam batas 5–10, banner resume draf, autosave.
 - **Acceptance:** 11 state `new-*` cocok × flags dark/id/390.
+
+Hasil P5 (harness ulang penuh, 89 state — keseluruhan median 8,2%, mean 12,7%):
+12 varian `new-*` ter-capture dengan diff jauh di bawah 10%: `new-outline-1440` **3,2%**,
+`new-outline-1440-dark` **3,5%**, `new-outline-resume-1440` **3,8%**, `new-outline-390` **7,2%**,
+`new-input-1440-dark` **4,9%**, `new-input-1440` **5,3%**, `new-input-deckid-1440` **5,5%**,
+`new-input-over-1440` **7,5%**, `new-input-used-1440` **8,0%**, `new-input-390` **8,9%**,
+`new-input-paused-1440` **9,0%**, `new-input-1440-id` **9,9%**. 9 varian `new-*` lain
+(`new-input-key`, `new-outline-gen`, `new-gen*`, `new-fail*`, `new-done`) tetap blocked karena
+membutuhkan API key AI aktif di env lokal. Juga merapikan `<h2 class="sl-t">` di
+`SlidePreview` dan inline `.ic` SVG di `styles.css`.
 
 ### P6 — Editor + modal ekspor PPTX (1½ hari)
 

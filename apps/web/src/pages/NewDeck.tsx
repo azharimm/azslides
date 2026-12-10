@@ -1,24 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import {
-  AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  Check,
-  Clock,
-  FileText,
-  GripVertical,
-  KeyRound,
-  ListOrdered,
-  Loader2,
-  Plus,
-  Presentation,
-  RotateCcw,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   type AiKeyStatus,
   type AiUsage,
@@ -36,14 +17,71 @@ import {
   type OutlineItem,
   type SlideLayout,
 } from "../api.ts";
-import { SlidePreview } from "../components/SlidePreview.tsx";
-import { SHOWCASE, TEMPLATE_NAMES, TEMPLATE_ORDER } from "../examples.ts";
+import { Icon, type IconName } from "../components/Icon.tsx";
+import { Modal } from "../components/Modal.tsx";
+import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
+import { LangSwitch } from "../components/ThemeToggle.tsx";
+import {
+  AUTH_EN_SLIDES,
+  AUTH_ID_SLIDES,
+  TEMPLATE_DESC,
+  TEMPLATE_NAMES,
+  TEMPLATE_ORDER,
+} from "../examples.ts";
 import { type Lang, STRINGS, type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
 const MAX_CHARS = 12_000;
 const MIDDLE_LAYOUTS: SlideLayout[] = ["bullets", "two", "code", "diagram", "quote"];
 const ACTIVE = ["queued", "outlining", "writing", "validating"];
+
+/** Design preview layout cycle (new.js AUTO_LY) for auto decks without a per-slide override. */
+const AUTO_LY: SlideLayout[] = [
+  "cover",
+  "bullets",
+  "diagram",
+  "code",
+  "two",
+  "bullets",
+  "quote",
+  "end",
+  "diagram",
+  "two",
+];
+
+/** Design representative body slide per template thumbnail (new.js {technical:3,...}). */
+const TEMPLATE_THUMB: Record<string, number> = {
+  minimal: 1,
+  technical: 3,
+  editorial: 6,
+  lesson: 2,
+  pitch: 4,
+};
+
+/** Stable keys for the fixed skeleton strips/grid (avoids array-index keys). */
+const SKELETON_KEYS = ["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10"] as const;
+
+const LAYOUT_ICON: Record<SlideLayout, IconName> = {
+  cover: "presentation",
+  bullets: "list",
+  two: "columns-2",
+  code: "code",
+  diagram: "workflow",
+  quote: "text-quote",
+  end: "flag",
+};
+
+const PROVIDER_LABELS: Record<string, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  google: "Google",
+  gemini: "Google",
+  deepseek: "DeepSeek",
+  "workers-ai": "Workers AI",
+  cloudflare: "Workers AI",
+  compat: "OpenAI-compatible",
+  "openai-compatible": "OpenAI-compatible",
+};
 
 function countChars(s: string): number {
   return Array.from(s).length;
@@ -76,20 +114,180 @@ export function jobErrorText(lang: Lang, code: string | null): string {
   return t(lang, "job.err.default");
 }
 
-function StepDots({ lang, step }: { lang: Lang; step: number }) {
-  const labels = [t(lang, "new.stepInput"), t(lang, "new.stepOutline"), t(lang, "new.stepSlides")];
+/** Design topbar 1-2-3 stepper (new.js steps()). */
+function Steps({ lang, step }: { lang: Lang; step: number }) {
+  const labels: StringKey[] = ["new.stepInput", "new.stepOutline", "new.stepSlides"];
   return (
-    <div className="stepdots">
-      {labels.map((label, i) => (
-        <span key={label} className="contents">
-          {i > 0 ? <span className="step-sep" aria-hidden="true" /> : null}
-          <span className={`stepdot ${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}`}>
-            <span className="n">{i + 1 < step ? <Check size={14} /> : i + 1}</span>
-            <span>{label}</span>
-          </span>
-        </span>
-      ))}
+    <div className="steps hide-sm" id="steps">
+      {labels.map((key, i) => {
+        const n = i + 1;
+        const cls = n === step ? "on" : n < step ? "done" : "";
+        return (
+          <Fragment key={key}>
+            {i > 0 ? <span className="step-sep" aria-hidden="true" /> : null}
+            <span className={`step ${cls}`}>
+              <span className="n">{n < step ? <Icon name="check" size="sm" /> : n}</span>
+              <span className="t">{t(lang, key)}</span>
+            </span>
+          </Fragment>
+        );
+      })}
     </div>
+  );
+}
+
+type Source = "free" | "byok" | null;
+
+/** Design AI-source radio group (new.js srcBox()). */
+function SourceBox({
+  lang,
+  source,
+  setSource,
+  creditState,
+  hasKey,
+  provider,
+  onAddKey,
+}: {
+  lang: Lang;
+  source: Source;
+  setSource: (s: "free" | "byok") => void;
+  creditState: "available" | "reserved" | "used" | "paused" | "selfhost";
+  hasKey: boolean;
+  provider: string;
+  onAddKey: () => void;
+}) {
+  const canFree = creditState === "available" || creditState === "reserved";
+  const freeWhy =
+    creditState === "selfhost"
+      ? t(lang, "new.freeSelfHost")
+      : creditState === "paused"
+        ? t(lang, "new.freePaused")
+        : t(lang, "new.freeUsed");
+  return (
+    <div className="fld">
+      <span className="label">
+        <Icon name="wand-sparkles" /> {t(lang, "new.aiForDeck")}
+      </span>
+      <button
+        type="button"
+        className={`srcopt${canFree ? "" : " dis"}`}
+        aria-pressed={source === "free"}
+        aria-disabled={!canFree}
+        onClick={() => {
+          if (canFree) setSource("free");
+        }}
+      >
+        <span className="ri" aria-hidden="true" />
+        <b>
+          {t(lang, "new.freeTitle")}
+          {creditState === "available" ? (
+            <span className="badge spark">{t(lang, "new.freeAvailable")}</span>
+          ) : null}
+          {creditState === "reserved" ? (
+            <span className="badge info">{t(lang, "new.freeReserved")}</span>
+          ) : null}
+        </b>
+        <small>{canFree ? t(lang, "new.freeNote") : freeWhy}</small>
+      </button>
+      <button
+        type="button"
+        className="srcopt"
+        aria-pressed={source === "byok"}
+        onClick={() => setSource("byok")}
+      >
+        <span className="ri" aria-hidden="true" />
+        <b>
+          {t(lang, "new.byokTitle")}
+          {hasKey ? (
+            <span className="badge ok">
+              {provider} · {t(lang, "new.byokReady")}
+            </span>
+          ) : (
+            <span className="badge">{t(lang, "new.byokNotSet")}</span>
+          )}
+        </b>
+        <small>{hasKey ? t(lang, "new.billedBy", { provider }) : t(lang, "new.byokNote")}</small>
+      </button>
+
+      {creditState === "paused" ? (
+        <div className="note warn">
+          <Icon name="clock" />
+          <div>{t(lang, "new.freePausedBody")}</div>
+        </div>
+      ) : null}
+      {source === "byok" && !hasKey ? (
+        <div className="note accent">
+          <Icon name="key-round" />
+          <div>
+            {t(lang, "new.keyRequired")}
+            <div className="acts">
+              <button type="button" className="btn sm primary" onClick={onAddKey}>
+                <Icon name="plus" /> {t(lang, "new.addKey")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {source === null ? (
+        <div className="note accent">
+          <Icon name="key-round" />
+          <div>
+            <b>{t(lang, "new.freeUsedTitle")}</b> {t(lang, "new.freeUsedBody")}
+            <div className="acts">
+              <button type="button" className="btn sm primary" onClick={onAddKey}>
+                <Icon name="key-round" /> {t(lang, "new.useOwnKey")}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Limits({
+  lang,
+  chars,
+  overLimit,
+  slideCount,
+  byok,
+  provider,
+}: {
+  lang: Lang;
+  chars: number;
+  overLimit: boolean;
+  slideCount: number;
+  byok: boolean;
+  provider: string;
+}) {
+  return (
+    <ul className="lims">
+      <li>
+        <Icon name="file-text" />
+        <span>
+          <b style={overLimit ? { color: "var(--danger)" } : undefined}>
+            {chars.toLocaleString()} / {MAX_CHARS.toLocaleString()}
+          </b>{" "}
+          {t(lang, "new.characters")}
+        </span>
+      </li>
+      <li>
+        <Icon name="list-ordered" />
+        <span>
+          <b>{slideCount}</b> {t(lang, "new.slidesIncl")}
+        </span>
+      </li>
+      <li>
+        <Icon name="presentation" />
+        <span>{t(lang, "new.noImages")}</span>
+      </li>
+      <li>
+        <Icon name="wand-sparkles" />
+        <span>
+          {byok ? t(lang, "new.providerRuns", { provider }) : t(lang, "new.platformRuns")}
+        </span>
+      </li>
+    </ul>
   );
 }
 
@@ -98,7 +296,7 @@ type View = "input" | "job" | "outline" | "failed" | "done";
 export function NewDeckPage() {
   const { user, lang, deckLang } = useSession();
   const [view, setView] = useState<View>("input");
-  const [mode, setMode] = useState<"topic" | "notes">("topic");
+  const [mode, setMode] = useState<"topic" | "notes">("notes");
   const [input, setInput] = useState("");
   const [audience, setAudience] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -107,7 +305,7 @@ export function NewDeckPage() {
   const [template, setTemplate] = useState<DeckInfo["template"]>("minimal");
   const [layoutMode, setLayoutMode] = useState<"auto" | "manual">("auto");
   const [manualLayout, setManualLayout] = useState<SlideLayout>("bullets");
-  const [source, setSource] = useState<"free" | "byok">("free");
+  const [source, setSource] = useState<Source>("free");
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [aiKey, setAiKey] = useState<AiKeyStatus | null>(null);
   const [deck, setDeck] = useState<DeckInfo | null>(null);
@@ -117,13 +315,13 @@ export function NewDeckPage() {
   const [resumed, setResumed] = useState(false);
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [outlineMsg, setOutlineMsg] = useState<string | null>(null);
   const createIdem = useRef(crypto.randomUUID());
   const slidesIdem = useRef(crypto.randomUUID());
   const saveTimer = useRef<number | undefined>(undefined);
   const dirtyRef = useRef(false);
   const dragIdx = useRef<number | null>(null);
+  const dragOverIdx = useRef<number | null>(null);
   const resumedDeckRef = useRef<string | null>(null);
   const deckRef = useRef<DeckInfo | null>(null);
   deckRef.current = deck;
@@ -134,8 +332,16 @@ export function NewDeckPage() {
   const dailyPaused =
     usage !== null && usage.dailySpent >= usage.dailyCap && creditStatus === "available";
   const selfHost = usage?.selfHost === true || usage?.freeEnabled === false;
-  const canFree = !selfHost && (creditStatus === "available" || creditStatus === "reserved");
+  const creditState: "available" | "reserved" | "used" | "paused" | "selfhost" = selfHost
+    ? "selfhost"
+    : dailyPaused && creditStatus === "available"
+      ? "paused"
+      : creditStatus;
+  const canFree = creditState === "available" || creditState === "reserved";
   const hasKey = aiKey?.active === true;
+  const provider =
+    (aiKey?.provider && PROVIDER_LABELS[aiKey.provider]) || aiKey?.provider || "OpenAI";
+  const sourceOk = (source === "free" && canFree) || (source === "byok" && hasKey);
 
   const applyDeckAndJob = useCallback((d: DeckInfo | null, j: JobInfo | null) => {
     if (d) setDeck(d);
@@ -164,21 +370,27 @@ export function NewDeckPage() {
         if (cancelled) return;
         setUsage(u);
         setAiKey(k);
-        if (u.selfHost === true || u.freeEnabled === false) {
-          setSource("byok");
-        } else if (u.creditStatus !== "available" && u.creditStatus !== "reserved" && k.active) {
-          setSource("byok");
-        }
+        const paused = u.dailySpent >= u.dailyCap && u.creditStatus === "available";
+        const free =
+          u.selfHost !== true &&
+          u.freeEnabled !== false &&
+          (u.creditStatus === "available" || u.creditStatus === "reserved") &&
+          !paused;
+        if (free) setSource("free");
+        else if (k.active) setSource("byok");
+        else setSource(null);
       } catch {
         /* offline defaults keep the form usable */
       }
-      const deckId = new URLSearchParams(window.location.search).get("deck");
+      const params = new URLSearchParams(window.location.search);
+      const deckId = params.get("deck");
+      const wantResume = params.get("resume") === "1";
       if (deckId && resumedDeckRef.current !== deckId) {
         resumedDeckRef.current = deckId;
         try {
           const { deck: loaded } = await apiGetDeck(deckId);
           if (cancelled) return;
-          setResumed(true);
+          setResumed(wantResume);
           setSource(loaded.source);
           applyDeckAndJob(loaded, loaded.latestJob);
         } catch {
@@ -216,21 +428,18 @@ export function NewDeckPage() {
     if (view === "outline" && deck?.outline) {
       setOutline(deck.outline.slides.map((s) => ({ ...s })));
       dirtyRef.current = false;
-      setSaveState("idle");
     }
   }, [view, deck?.outline]);
 
   const saveOutlineNow = useCallback(async () => {
     if (!deck) return;
     window.clearTimeout(saveTimer.current);
-    setSaveState("saving");
     try {
       const { deck: saved } = await apiPatchDeck(deck.id, { outline: { slides: outline } });
       setDeck(saved);
       dirtyRef.current = false;
-      setSaveState("saved");
     } catch {
-      setSaveState("error");
+      /* keep the draft local; the next edit retries the save */
     }
   }, [deck, outline]);
 
@@ -238,7 +447,6 @@ export function NewDeckPage() {
     (next: OutlineItem[]) => {
       setOutline(next);
       dirtyRef.current = true;
-      setSaveState("saving");
       window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => void saveOutlineNow(), 700);
     },
@@ -252,6 +460,7 @@ export function NewDeckPage() {
       return;
     }
     if (overLimit) return;
+    if (!sourceOk) return;
     setBusy(true);
     try {
       const res = await apiCreateDeck({
@@ -264,7 +473,7 @@ export function NewDeckPage() {
         template,
         layoutMode,
         manualLayout: layoutMode === "manual" ? manualLayout : undefined,
-        source,
+        source: source === "byok" ? "byok" : "free",
         idempotencyKey: createIdem.current,
       });
       createIdem.current = crypto.randomUUID();
@@ -284,6 +493,10 @@ export function NewDeckPage() {
   const submitSlides = async () => {
     if (!deck) return;
     setOutlineMsg(null);
+    if (!sourceOk) {
+      setShowKeyModal(true);
+      return;
+    }
     setBusy(true);
     try {
       if (dirtyRef.current) await saveOutlineNow();
@@ -362,20 +575,6 @@ export function NewDeckPage() {
     setBusy(false);
   };
 
-  if (!user) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-14">
-        <h1 className="text-3xl font-extrabold">{t(lang, "new.title")}</h1>
-        <p className="card mt-6 max-w-xl p-5">
-          {t(lang, "new.signInPrompt")}{" "}
-          <Link to="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
-            {t(lang, "nav.signIn")} →
-          </Link>
-        </p>
-      </div>
-    );
-  }
-
   const stepNo =
     view === "input"
       ? 1
@@ -383,641 +582,329 @@ export function NewDeckPage() {
         ? 2
         : 3;
 
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
-      <div className="flex flex-wrap items-center gap-4">
-        <h1 className="text-3xl font-extrabold">{t(lang, "new.title")}</h1>
-        <StepDots lang={lang} step={stepNo} />
-        {deck && view !== "input" ? (
-          <span className="badge ok ml-auto">
-            <Check size={13} /> {t(lang, "new.draftSaved")}
-          </span>
-        ) : null}
+  if (!user) {
+    return (
+      <div className="content">
+        <h1 style={{ fontSize: 28, fontWeight: 800 }}>{t(lang, "new.title")}</h1>
+        <p className="card" style={{ marginTop: 24, maxWidth: 480, padding: 20 }}>
+          {t(lang, "new.signInPrompt")}{" "}
+          <Link to="/auth" style={{ color: "var(--accent)", fontWeight: 700 }}>
+            {t(lang, "nav.signIn")} →
+          </Link>
+        </p>
       </div>
+    );
+  }
 
-      {view === "input" && (
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1fr_340px]">
-          <div className="grid gap-5">
-            <section className="card p-5">
-              <h2 className="text-lg font-extrabold">
-                <span style={{ color: "var(--accent-ink)" }}>1&nbsp;&nbsp;</span>
-                {t(lang, "new.whatAbout")}
-                <span className="seg ml-4 align-middle">
-                  <button
-                    type="button"
-                    aria-pressed={mode === "topic"}
-                    className={mode === "topic" ? "on" : ""}
-                    onClick={() => setMode("topic")}
-                  >
-                    {t(lang, "new.modeTopic")}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={mode === "notes"}
-                    className={mode === "notes" ? "on" : ""}
-                    onClick={() => setMode("notes")}
-                  >
-                    {t(lang, "new.modeNotes")}
-                  </button>
-                </span>
-              </h2>
-              <label className="mt-4 block text-sm font-bold" htmlFor="deck-input">
-                {mode === "topic" ? t(lang, "new.topicLabel") : t(lang, "new.notesLabel")}
-                <span
-                  className="float-right font-mono2 text-xs font-semibold"
-                  style={{ color: overLimit ? "var(--danger)" : "var(--ink-soft)" }}
-                >
-                  {chars.toLocaleString()} / {MAX_CHARS.toLocaleString()}
-                </span>
-              </label>
-              {mode === "topic" ? (
-                <input
-                  id="deck-input"
-                  className="field mt-2 w-full"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder={t(lang, "new.topicPlaceholder")}
-                />
-              ) : (
-                <textarea
-                  id="deck-input"
-                  className="field mt-2 w-full"
-                  rows={7}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder={t(lang, "new.notesPlaceholder")}
-                />
-              )}
-              {overLimit ? (
-                <p className="mt-2 text-sm font-bold" style={{ color: "var(--danger)" }}>
-                  {t(lang, "new.overLimit")}
-                </p>
-              ) : (
-                <p className="mt-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-                  {t(lang, "new.topicHint")}
-                </p>
-              )}
-            </section>
+  const authSlides: PreviewSlide[] = formLang === "id" ? AUTH_ID_SLIDES : AUTH_EN_SLIDES;
+  const langName = formLang === "id" ? "Bahasa Indonesia" : "English";
+  const outlineLangName = deck?.deckLang === "id" ? "Bahasa Indonesia" : "English";
+  const n = outline.length;
+  const outlineLayout = (item: OutlineItem, i: number): SlideLayout => {
+    if (i === 0) return "cover";
+    if (i === n - 1) return "end";
+    if (item.ly) return item.ly;
+    if (deck?.layoutMode === "manual") return (deck.manualLayout as SlideLayout) ?? "bullets";
+    return AUTO_LY[Math.min(i, AUTO_LY.length - 1)];
+  };
 
-            <section className="card p-5">
-              <h2 className="text-lg font-extrabold">
-                <span style={{ color: "var(--accent-ink)" }}>2&nbsp;&nbsp;</span>
-                {t(lang, "new.audienceGoal")}
-              </h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-sm font-bold" htmlFor="aud">
-                    {t(lang, "new.audience")}
-                  </label>
-                  <input
-                    id="aud"
-                    className="field mt-2 w-full"
-                    value={audience}
-                    onChange={(e) => setAudience(e.target.value)}
-                    placeholder={t(lang, "new.audiencePlaceholder")}
-                  />
-                  <div className="chips">
-                    {[
-                      t(lang, "new.audBeginners"),
-                      t(lang, "new.audStudents"),
-                      t(lang, "new.audTeam"),
-                    ].map((c) => (
-                      <button key={c} type="button" className="chip" onClick={() => setAudience(c)}>
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-bold" htmlFor="goal">
-                    {t(lang, "new.goal")}
-                  </label>
-                  <input
-                    id="goal"
-                    className="field mt-2 w-full"
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
-                    placeholder={t(lang, "new.goalPlaceholder")}
-                  />
-                  <div className="chips">
-                    {[
-                      t(lang, "new.goalBasics"),
-                      t(lang, "new.goalTeach"),
-                      t(lang, "new.goalCode"),
-                    ].map((c) => (
-                      <button key={c} type="button" className="chip" onClick={() => setPurpose(c)}>
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className="card p-5">
-              <h2 className="text-lg font-extrabold">
-                <span style={{ color: "var(--accent-ink)" }}>3&nbsp;&nbsp;</span>
-                {t(lang, "new.format")}
-              </h2>
-              <div className="mt-4 grid gap-5 sm:grid-cols-2">
-                <div>
-                  <span className="text-sm font-bold">{t(lang, "new.slideCount")}</span>
-                  <div className="mt-2 flex items-center gap-3">
-                    <span className="stepper">
-                      <button
-                        type="button"
-                        aria-label={t(lang, "new.fewer")}
-                        onClick={() => setSlideCount((n) => Math.max(5, n - 1))}
-                      >
-                        −
-                      </button>
-                      <output>{slideCount}</output>
-                      <button
-                        type="button"
-                        aria-label={t(lang, "new.more")}
-                        onClick={() => setSlideCount((n) => Math.min(10, n + 1))}
-                      >
-                        +
-                      </button>
-                    </span>
-                    <span className="text-sm" style={{ color: "var(--ink-soft)" }}>
-                      {t(lang, "new.slideCountHint")}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <span className="text-sm font-bold">{t(lang, "lang.deck")}</span>
-                  <div className="seg mt-2">
-                    <button
-                      type="button"
-                      aria-pressed={formLang === "en"}
-                      className={formLang === "en" ? "on" : ""}
-                      onClick={() => setFormLang("en")}
-                    >
-                      English
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={formLang === "id"}
-                      className={formLang === "id" ? "on" : ""}
-                      onClick={() => setFormLang("id")}
-                    >
-                      Bahasa Indonesia
-                    </button>
-                  </div>
-                  <p className="mt-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-                    {formLang === lang
-                      ? t(lang, "new.deckLangHint")
-                      : t(lang, "outline.slidesIn", {
-                          lang: formLang === "id" ? "Bahasa Indonesia" : "English",
-                        })}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-5">
-                <span className="text-sm font-bold">
-                  {t(lang, "new.template")}{" "}
-                  <span className="font-semibold" style={{ color: "var(--ink-soft)" }}>
-                    {t(lang, "new.templateHint")}
-                  </span>
-                </span>
-                <div className="tplpick mt-3">
-                  {TEMPLATE_ORDER.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={template === id}
-                      className="tplopt"
-                      onClick={() => setTemplate(id)}
-                    >
-                      <SlidePreview
-                        slide={SHOWCASE[id].cover}
-                        theme={id}
-                        n={1}
-                        total={slideCount}
-                      />
-                      <span className="mt-2 block text-sm font-bold">
-                        {TEMPLATE_NAMES[id][lang]}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-5">
-                <span className="text-sm font-bold">{t(lang, "new.layoutTitle")}</span>
-                <div className="mt-2 grid gap-3">
-                  <button
-                    type="button"
-                    aria-pressed={layoutMode === "auto"}
-                    className="srcopt !mt-0"
-                    onClick={() => setLayoutMode("auto")}
-                  >
-                    <span className="ri" aria-hidden="true" />
-                    <span>
-                      <b>
-                        {t(lang, "new.layoutAuto")}{" "}
-                        <span className="badge accent">{t(lang, "new.layoutAutoBadge")}</span>
-                      </b>
-                      <small className="block" style={{ color: "var(--ink-soft)" }}>
-                        {t(lang, "new.layoutAutoBody")}
-                      </small>
-                    </span>
-                  </button>
-                  <div className="srcopt !mt-0">
-                    <button
-                      type="button"
-                      aria-pressed={layoutMode === "manual"}
-                      className="contents text-left"
-                      onClick={() => setLayoutMode("manual")}
-                    >
-                      <span className="ri" aria-hidden="true" />
-                      <span className="flex-1">
-                        <b>{t(lang, "new.layoutManual")}</b>
-                        <small className="block" style={{ color: "var(--ink-soft)" }}>
-                          {t(lang, "new.layoutManualBody")}
-                        </small>
-                      </span>
-                    </button>
-                    <select
-                      className="field"
-                      aria-label={t(lang, "new.layoutTitle")}
-                      value={manualLayout}
-                      disabled={layoutMode !== "manual"}
-                      onChange={(e) => {
-                        setLayoutMode("manual");
-                        setManualLayout(e.target.value as SlideLayout);
-                      }}
-                    >
-                      {MIDDLE_LAYOUTS.map((l) => (
-                        <option key={l} value={l}>
-                          {t(lang, `layout.${l}` as StringKey)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <aside className="card p-5 lg:sticky lg:top-24">
-            <span className="text-sm font-bold">{t(lang, "new.aiForDeck")}</span>
-            <button
-              type="button"
-              className={`srcopt ${canFree ? "" : "dis"}`}
-              aria-pressed={source === "free"}
-              aria-disabled={!canFree}
-              onClick={() => canFree && setSource("free")}
-            >
-              <span className="ri" aria-hidden="true" />
-              <span>
-                <b>
-                  {t(lang, "new.freeTitle")}{" "}
-                  {creditStatus === "available" ? (
-                    <span className="badge spark">{t(lang, "new.freeAvailable")}</span>
-                  ) : null}
-                  {creditStatus === "reserved" ? (
-                    <span className="badge info">{t(lang, "new.freeReserved")}</span>
-                  ) : null}
-                </b>
-                <small className="block" style={{ color: "var(--ink-soft)" }}>
-                  {!canFree
-                    ? selfHost
-                      ? t(lang, "new.freeSelfHost")
-                      : dailyPaused
-                        ? t(lang, "new.freePaused")
-                        : t(lang, "new.freeUsed")
-                    : t(lang, "new.freeNote")}
-                </small>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="srcopt"
-              aria-pressed={source === "byok"}
-              onClick={() => setSource("byok")}
-            >
-              <span className="ri" aria-hidden="true" />
-              <span>
-                <b>
-                  {t(lang, "new.byokTitle")}{" "}
-                  {hasKey ? (
-                    <span className="badge ok">
-                      {aiKey?.provider} · {t(lang, "new.byokReady")}
-                    </span>
-                  ) : (
-                    <span className="badge">{t(lang, "new.byokNotSet")}</span>
-                  )}
-                </b>
-                <small className="block" style={{ color: "var(--ink-soft)" }}>
-                  {t(lang, "new.byokNote")}
-                </small>
-              </span>
-            </button>
-            {source === "byok" && !hasKey ? (
-              <div className="note mt-3">
-                <KeyRound size={18} className="flex-none" />
-                <div>
-                  <div className="acts" style={{ marginTop: 8 }}>
-                    <button
-                      type="button"
-                      className="btn-primary !py-2 text-sm"
-                      onClick={() => setShowKeyModal(true)}
-                    >
-                      <Plus size={15} /> {t(lang, "new.addKey")}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            <div className="my-4" style={{ height: 1, background: "var(--line)" }} />
-            <h3 className="font-extrabold">{t(lang, "new.beforeGenerate")}</h3>
-            <ul className="mt-3 grid gap-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-              <li className="flex items-center gap-2">
-                <FileText size={15} />
-                <span>
-                  <b style={{ color: overLimit ? "var(--danger)" : "var(--ink)" }}>
-                    {chars.toLocaleString()} / {MAX_CHARS.toLocaleString()}
-                  </b>{" "}
-                  {t(lang, "new.characters")}
-                </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Presentation size={15} />
-                <span>
-                  <b style={{ color: "var(--ink)" }}>{slideCount}</b> {t(lang, "new.slidesIncl")}
-                </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Sparkles size={15} /> {t(lang, "new.noImages")}
-              </li>
-            </ul>
-            <p className="mt-3 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "new.inputNote")}
-            </p>
-            {formError ? (
-              <p className="note err mt-4" role="alert">
-                {formError}
-              </p>
-            ) : null}
-            <button
-              type="button"
-              className="btn-primary mt-5 w-full justify-center"
-              disabled={
-                busy ||
-                overLimit ||
-                (source === "byok" && !hasKey) ||
-                (source === "free" && !canFree)
-              }
-              onClick={() => void submitCreateOutline()}
-            >
-              {busy ? <Loader2 size={18} className="spin" /> : <Sparkles size={18} />}
-              {t(lang, "new.createOutline")}
-            </button>
-          </aside>
-        </div>
-      )}
-
-      {view === "job" && job && (
-        <div className="mx-auto mt-10 max-w-2xl">
-          <section className="card p-6">
-            <span className="font-mono2 text-xs" style={{ color: "var(--ink-soft)" }}>
-              job · {job.type} · {(deck?.deckLang ?? formLang).toUpperCase()}
+  return (
+    <>
+      <header className="topbar">
+        <Link className="btn icon ghost" to="/dashboard" aria-label={t(lang, "job.backToDecks")}>
+          <Icon name="arrow-left" />
+        </Link>
+        <h1>{t(lang, "new.title")}</h1>
+        <Steps lang={lang} step={stepNo} />
+        <div className="tb-r">
+          {deck && view !== "input" ? (
+            <span className="badge ok">
+              <Icon name="circle-check" /> {t(lang, "new.draftSaved")}
             </span>
-            <h2 className="mt-2 text-2xl font-extrabold">{jobStatusText(lang, job.status)}…</h2>
-            <p className="mt-1 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {job.type === "outline" ? t(lang, "job.outlineBody") : t(lang, "job.slidesBody")}
-            </p>
-            <div
-              className="bar shine mt-5"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={jobProgress(job)}
-            >
-              <i style={{ "--p": `${jobProgress(job)}%` } as React.CSSProperties} />
-            </div>
-            <ul className="jst mt-5">
-              {jobSteps(lang, job.type).map((s, i) => {
-                const cur = jobStepIndex(job);
-                const state = i < cur ? "done" : i === cur ? "on" : "";
-                return (
-                  <li key={s.key} className={state}>
-                    <span className="ji">
-                      {state === "done" ? (
-                        <Check size={15} />
-                      ) : state === "on" ? (
-                        <Loader2 size={15} className="spin" />
-                      ) : (
-                        s.icon
-                      )}
+          ) : null}
+          <span className="mbar" style={{ gap: 6 }}>
+            <LangSwitch />
+          </span>
+        </div>
+      </header>
+
+      <div className="content wide">
+        <div aria-live="polite">
+          {view === "input" && (
+            <div className="nf">
+              <div className="nf-main">
+                <section className="card sect">
+                  <h2>
+                    <span className="num">1</span>
+                    {t(lang, "new.whatAbout")}
+                    <span className="seg sm" style={{ marginLeft: "auto" }}>
+                      <button
+                        type="button"
+                        aria-pressed={mode === "topic"}
+                        className={mode === "topic" ? "on" : ""}
+                        onClick={() => setMode("topic")}
+                      >
+                        <Icon name="type" size="sm" /> {t(lang, "new.modeTopic")}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={mode === "notes"}
+                        className={mode === "notes" ? "on" : ""}
+                        onClick={() => setMode("notes")}
+                      >
+                        <Icon name="notebook-pen" size="sm" /> {t(lang, "new.modeNotes")}
+                      </button>
                     </span>
-                    {s.label}
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="note mt-5">
-              {job.source === "free" ? (
-                <Sparkles size={18} className="flex-none" />
-              ) : (
-                <KeyRound size={18} className="flex-none" />
-              )}
-              <span>
-                {job.source === "free" ? t(lang, "job.freeReservedNote") : t(lang, "job.byokNote")}
-              </span>
-            </div>
-            <p
-              className="mt-4 flex items-center gap-2 text-sm"
-              style={{ color: "var(--ink-soft)" }}
-            >
-              <RotateCcw size={15} /> {t(lang, "job.refreshNote")}
-            </p>
-            <button
-              type="button"
-              className="btn-ghost mt-4"
-              disabled={busy}
-              onClick={() => void cancelJob()}
-            >
-              <X size={16} /> {t(lang, "job.cancel")}
-            </button>
-          </section>
-        </div>
-      )}
-
-      {view === "failed" && job && (
-        <div className="mx-auto mt-10 max-w-2xl">
-          <section className="card p-6">
-            <h2
-              className="flex items-center gap-2 text-2xl font-extrabold"
-              style={{ color: "var(--danger)" }}
-            >
-              <AlertTriangle size={22} /> {t(lang, "job.errTitle")}
-            </h2>
-            {job.source === "free" ? (
-              <p className="note warn mt-4">{t(lang, "job.errFreeNote")}</p>
-            ) : null}
-            <h3 className="mt-5 font-extrabold">{t(lang, "job.whatHappened")}</h3>
-            <p className="mt-2 font-bold">{jobErrorText(lang, job.errorCode)}</p>
-            <p className="mt-1 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "job.inputSaved")}
-            </p>
-            {formError ? (
-              <p className="note err mt-4" role="alert">
-                {formError}
-              </p>
-            ) : null}
-            <div className="mt-6 flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="btn-primary"
-                disabled={busy}
-                onClick={() => void retryJob()}
-              >
-                {busy ? <Loader2 size={17} className="spin" /> : <RotateCcw size={17} />}
-                {t(lang, "job.retry")}
-              </button>
-              {deck?.outline ? (
-                <button type="button" className="btn-ghost" onClick={() => setView("outline")}>
-                  {t(lang, "job.editOutline")}
-                </button>
-              ) : null}
-              <Link to="/dashboard" className="btn-ghost">
-                {t(lang, "job.backToDecks")}
-              </Link>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {view === "outline" && deck && (
-        <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1fr_300px]">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-2xl font-extrabold">{t(lang, "outline.title")}</h2>
-              <span className="badge lang">{deck.deckLang.toUpperCase()}</span>
-              <span className="badge">{TEMPLATE_NAMES[deck.template][lang]}</span>
-              <span className={`badge ${deck.layoutMode === "auto" ? "accent" : ""}`}>
-                {deck.layoutMode === "auto"
-                  ? t(lang, "outline.autoChoice")
-                  : t(lang, `layout.${deck.manualLayout ?? "bullets"}` as StringKey)}
-              </span>
-              <span className="badge accent">
-                {t(lang, "dashboard.slidesCount", { n: outline.length })}
-              </span>
-              <span
-                className="ml-auto text-sm"
-                style={{ color: saveState === "error" ? "var(--danger)" : "var(--ink-soft)" }}
-              >
-                {saveState === "saving"
-                  ? t(lang, "outline.saving")
-                  : saveState === "saved"
-                    ? t(lang, "outline.saved")
-                    : saveState === "error"
-                      ? t(lang, "job.err.default")
-                      : ""}
-              </span>
-            </div>
-            {resumed ? <p className="note mt-4">{t(lang, "outline.welcomeBack")}</p> : null}
-            <p className="mt-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "outline.drag")}
-            </p>
-
-            <ol className="olist mt-4">
-              {outline.map((item, i) => {
-                const isCover = i === 0;
-                const isEnd = i === outline.length - 1;
-                const effective: SlideLayout = isCover
-                  ? "cover"
-                  : isEnd
-                    ? "end"
-                    : (item.ly ??
-                      (deck.layoutMode === "manual"
-                        ? ((deck.manualLayout as SlideLayout) ?? "bullets")
-                        : "bullets"));
-                return (
-                  <li
-                    // biome-ignore lint/suspicious/noArrayIndexKey: outline rows are position-based by design
-                    key={`${i}-${item.t}`}
-                    className="oli"
-                    draggable
-                    onDragStart={() => {
-                      dragIdx.current = i;
-                    }}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const from = dragIdx.current;
-                      dragIdx.current = null;
-                      if (from === null || from === i) return;
-                      const next = [...outline];
-                      const [moved] = next.splice(from, 1);
-                      if (moved) next.splice(i, 0, moved);
-                      scheduleSave(next);
-                    }}
-                    onDragEnd={(e) => {
-                      dragIdx.current = null;
-                      e.currentTarget.classList.remove("drag");
-                    }}
-                  >
-                    <GripVertical
-                      size={17}
-                      className="mt-2 flex-none"
-                      style={{ color: "var(--ink-soft)" }}
-                      aria-label={t(lang, "outline.drag")}
-                    />
-                    <span className="n">{String(i + 1).padStart(2, "0")}</span>
-                    <div className="f">
-                      <input
-                        className="ti"
-                        value={item.t}
-                        aria-label={t(lang, "outline.slideTitle")}
-                        onChange={(e) => {
-                          const next = outline.map((x, xi) =>
-                            xi === i ? { ...x, t: e.target.value } : x,
-                          );
-                          scheduleSave(next);
-                        }}
+                  </h2>
+                  {mode === "notes" ? (
+                    <div className="fld">
+                      <label className="label" htmlFor="deck-input">
+                        {t(lang, "new.notesLabel")}
+                        <span className={`cnt${overLimit ? " over" : ""}`}>
+                          {chars.toLocaleString()} / {MAX_CHARS.toLocaleString()}
+                        </span>
+                      </label>
+                      <textarea
+                        id="deck-input"
+                        className={`textarea mono${overLimit ? " err" : ""}`}
+                        rows={9}
+                        style={{ fontSize: 13 }}
+                        value={input}
+                        onChange={(e) => setInput(e.target.value)}
+                        placeholder={t(lang, "new.notesPlaceholder")}
                       />
+                      {overLimit ? (
+                        <span className="ferr">
+                          <Icon name="circle-alert" size="sm" />
+                          {t(lang, "new.overLimit")}
+                        </span>
+                      ) : formError ? (
+                        <span className="ferr">
+                          <Icon name="circle-alert" size="sm" />
+                          {formError}
+                        </span>
+                      ) : (
+                        <span className="hint">{t(lang, "new.notesSafe")}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="fld">
+                      <label className="label" htmlFor="deck-input">
+                        {t(lang, "new.topicLabel")}
+                        <span className="cnt">
+                          {chars.toLocaleString()} / {MAX_CHARS.toLocaleString()}
+                        </span>
+                      </label>
                       <input
-                        className="go"
-                        value={item.purpose ?? ""}
-                        aria-label={t(lang, "outline.slideGoal")}
-                        onChange={(e) => {
-                          const next = outline.map((x, xi) =>
-                            xi === i ? { ...x, purpose: e.target.value } : x,
-                          );
-                          scheduleSave(next);
-                        }}
+                        id="deck-input"
+                        className="input"
+                        value={input}
+                        onChange={(e) => setInput(e.target.value)}
+                        placeholder={t(lang, "new.topicPlaceholder")}
                       />
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="badge">{t(lang, `layout.${effective}` as StringKey)}</span>
-                        {!item.ly && deck.layoutMode === "auto" && !isCover && !isEnd ? (
-                          <span className="badge accent">{t(lang, "new.layoutAutoBadge")}</span>
-                        ) : null}
-                        {!isCover && !isEnd ? (
-                          <select
-                            className="field !py-1 text-sm"
-                            value={item.ly ?? "auto"}
-                            aria-label={t(lang, "outline.changeLayout", { n: i + 1 })}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              const next = outline.map((x, xi) =>
-                                xi === i
-                                  ? { ...x, ly: v === "auto" ? undefined : (v as SlideLayout) }
-                                  : x,
-                              );
-                              scheduleSave(next);
-                            }}
+                      {formError ? (
+                        <span className="ferr">
+                          <Icon name="circle-alert" size="sm" />
+                          {formError}
+                        </span>
+                      ) : (
+                        <span className="hint">{t(lang, "new.topicHint")}</span>
+                      )}
+                    </div>
+                  )}
+                  <p className="tiny muted">
+                    <Icon name="info" size="sm" /> {t(lang, "new.fileNote")}
+                  </p>
+                </section>
+
+                <section className="card sect">
+                  <h2>
+                    <span className="num">2</span>
+                    {t(lang, "new.audienceGoal")}
+                  </h2>
+                  <div className="row2">
+                    <div className="fld">
+                      <label className="label" htmlFor="aud">
+                        {t(lang, "new.audience")}
+                      </label>
+                      <input
+                        id="aud"
+                        className="input"
+                        value={audience}
+                        onChange={(e) => setAudience(e.target.value)}
+                        placeholder={t(lang, "new.audiencePlaceholder")}
+                      />
+                      <div className="chips">
+                        {(
+                          ["new.audBeginners", "new.audStudents", "new.audTeam"] as StringKey[]
+                        ).map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            className="chip"
+                            onClick={() => setAudience(t(lang, k))}
                           >
-                            <option value="auto">
-                              {deck.layoutMode === "auto"
-                                ? t(lang, "outline.autoChoice")
-                                : t(lang, "outline.useDeckSetting")}
-                            </option>
+                            {t(lang, k)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="fld">
+                      <label className="label" htmlFor="goal">
+                        {t(lang, "new.goal")}
+                      </label>
+                      <input
+                        id="goal"
+                        className="input"
+                        value={purpose}
+                        onChange={(e) => setPurpose(e.target.value)}
+                        placeholder={t(lang, "new.goalPlaceholder")}
+                      />
+                      <div className="chips">
+                        {(["new.goalBasics", "new.goalTeach", "new.goalCode"] as StringKey[]).map(
+                          (k) => (
+                            <button
+                              key={k}
+                              type="button"
+                              className="chip"
+                              onClick={() => setPurpose(t(lang, k))}
+                            >
+                              {t(lang, k)}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="card sect">
+                  <h2>
+                    <span className="num">3</span>
+                    {t(lang, "new.format")}
+                  </h2>
+                  <div className="row2">
+                    <div className="fld">
+                      <span className="label">{t(lang, "new.slideCount")}</span>
+                      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                        <span className="stepper">
+                          <button
+                            type="button"
+                            aria-label={t(lang, "new.fewer")}
+                            onClick={() => setSlideCount((v) => Math.max(5, v - 1))}
+                          >
+                            −
+                          </button>
+                          <output>{slideCount}</output>
+                          <button
+                            type="button"
+                            aria-label={t(lang, "new.more")}
+                            onClick={() => setSlideCount((v) => Math.min(10, v + 1))}
+                          >
+                            +
+                          </button>
+                        </span>
+                        <span className="hint">{t(lang, "new.slideCountHint")}</span>
+                      </div>
+                    </div>
+                    <div className="fld">
+                      <span className="label">
+                        <Icon name="presentation" /> {t(lang, "lang.deck")}
+                      </span>
+                      <div className="seg">
+                        <button
+                          type="button"
+                          className={formLang === "en" ? "on" : ""}
+                          aria-pressed={formLang === "en"}
+                          onClick={() => setFormLang("en")}
+                        >
+                          English
+                        </button>
+                        <button
+                          type="button"
+                          className={formLang === "id" ? "on" : ""}
+                          aria-pressed={formLang === "id"}
+                          onClick={() => setFormLang("id")}
+                        >
+                          Bahasa Indonesia
+                        </button>
+                      </div>
+                      <span className="hint">
+                        {formLang === lang
+                          ? t(lang, "new.deckLangHint")
+                          : t(lang, "outline.slidesIn", { lang: langName })}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="fld">
+                    <span className="label">
+                      <Icon name="layout-template" /> {t(lang, "new.template")}
+                      <span className="opt">{t(lang, "new.templateHint")}</span>
+                    </span>
+                    <div className="tpls">
+                      {TEMPLATE_ORDER.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="tpl"
+                          aria-pressed={template === id}
+                          onClick={() => setTemplate(id)}
+                        >
+                          <SlidePreview
+                            slide={authSlides[TEMPLATE_THUMB[id] ?? 0] ?? authSlides[0]}
+                            theme={id}
+                            n={2}
+                            total={8}
+                            frame
+                          />
+                          <b>{TEMPLATE_NAMES[id][lang]}</b>
+                          <small>{TEMPLATE_DESC[id][lang]}</small>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="fld layf">
+                    <span className="label">
+                      <Icon name="layout-grid" /> {t(lang, "new.layoutTitle")}
+                    </span>
+                    <div className="layopts">
+                      <button
+                        type="button"
+                        className={`layo${layoutMode === "auto" ? " on" : ""}`}
+                        aria-pressed={layoutMode === "auto"}
+                        onClick={() => setLayoutMode("auto")}
+                      >
+                        <span className="ri" aria-hidden="true" />
+                        <span>
+                          <b>
+                            {t(lang, "new.layoutAuto")}{" "}
+                            <span className="badge accent">{t(lang, "new.layoutAutoBadge")}</span>
+                          </b>
+                          <small>{t(lang, "new.layoutAutoBody")}</small>
+                        </span>
+                      </button>
+                      <div className={`layo${layoutMode === "manual" ? " on" : ""}`}>
+                        <span className="ri" aria-hidden="true" />
+                        <button
+                          type="button"
+                          className="contents text-left"
+                          aria-pressed={layoutMode === "manual"}
+                          onClick={() => setLayoutMode("manual")}
+                        >
+                          <span>
+                            <b>{t(lang, "new.layoutManual")}</b>
+                            <small>{t(lang, "new.layoutManualBody")}</small>
+                          </span>
+                        </button>
+                        {layoutMode === "manual" ? (
+                          <select
+                            className="select sm"
+                            aria-label={t(lang, "new.layoutTitle")}
+                            value={manualLayout}
+                            onChange={(e) => setManualLayout(e.target.value as SlideLayout)}
+                          >
                             {MIDDLE_LAYOUTS.map((l) => (
                               <option key={l} value={l}>
                                 {t(lang, `layout.${l}` as StringKey)}
@@ -1025,202 +912,601 @@ export function NewDeckPage() {
                             ))}
                           </select>
                         ) : null}
-                      </span>
+                      </div>
                     </div>
-                    <div className="flex flex-none flex-col gap-1">
-                      <button
-                        type="button"
-                        className="btn-ghost !px-2 !py-1"
-                        aria-label={t(lang, "outline.moveUp")}
-                        disabled={i === 0}
-                        onClick={() => {
-                          if (i === 0) return;
+                  </div>
+                </section>
+              </div>
+
+              <aside className="sumc">
+                <div className="card">
+                  <SourceBox
+                    lang={lang}
+                    source={source}
+                    setSource={setSource}
+                    creditState={creditState}
+                    hasKey={hasKey}
+                    provider={provider}
+                    onAddKey={() => setShowKeyModal(true)}
+                  />
+                  <div style={{ height: 1, background: "var(--line)" }} />
+                  <h3>{t(lang, "new.beforeGenerate")}</h3>
+                  <Limits
+                    lang={lang}
+                    chars={chars}
+                    overLimit={overLimit}
+                    slideCount={slideCount}
+                    byok={source === "byok"}
+                    provider={provider}
+                  />
+                  {source === "byok" ? (
+                    <div className="note">
+                      <Icon name="info" />
+                      <div>
+                        {t(lang, "new.billedBy", { provider })} {t(lang, "new.aiUsageNote")}{" "}
+                        <a
+                          className="lnk"
+                          href="/settings?tab=provider"
+                          style={{ color: "var(--accent)", fontWeight: 700 }}
+                        >
+                          {t(lang, "new.officialPricing")} <Icon name="external-link" size="sm" />
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="note">
+                      <Icon name="shield-check" />
+                      <div>{t(lang, "new.failSafe")}</div>
+                    </div>
+                  )}
+                  <p className="tiny muted">{t(lang, "new.inputNote")}</p>
+                  <button
+                    type="button"
+                    className="btn primary lg"
+                    disabled={busy || overLimit || !sourceOk}
+                    onClick={() => void submitCreateOutline()}
+                  >
+                    <Icon name="wand-sparkles" /> {t(lang, "new.createOutline")}
+                  </button>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {view === "job" && job && (
+            <div className="job">
+              <section className="card jcard">
+                <div className="genhero">
+                  <div className="orb">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                  <div>
+                    <span className="tiny muted mono">
+                      job · {job.type} · {(deck?.deckLang ?? formLang).toUpperCase()}
+                    </span>
+                    <h2>{jobStatusText(lang, job.status)}…</h2>
+                    <p className="small muted">
+                      {job.type === "outline"
+                        ? t(lang, "job.outlineBody")
+                        : t(lang, "job.slidesBody")}
+                    </p>
+                  </div>
+                </div>
+                <div
+                  className="bar shine"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={jobProgress(job)}
+                >
+                  <i style={{ "--p": `${jobProgress(job)}%` } as React.CSSProperties} />
+                </div>
+                <ul className="jst">
+                  {jobSteps(lang, job.type).map((s, i) => {
+                    const cur = jobStepIndex(job);
+                    const state = i < cur ? "done" : i === cur ? "on" : "";
+                    return (
+                      <li key={s.key} className={state}>
+                        <span className="ji">
+                          {state === "done" ? (
+                            <Icon name="check" size="sm" />
+                          ) : state === "on" ? (
+                            <Icon name="loader-circle" size="sm" className="spin" />
+                          ) : (
+                            <Icon name={s.icon} size="sm" />
+                          )}
+                        </span>
+                        {s.label}
+                        <span className="tm">{state === "done" ? "✓" : ""}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="note">
+                  <Icon name={job.source === "free" ? "hourglass" : "key-round"} />
+                  <div>
+                    {job.source === "free"
+                      ? t(lang, "job.freeReservedNote")
+                      : t(lang, "job.byokNote")}
+                  </div>
+                </div>
+                <p className="tiny muted">
+                  <Icon name="refresh-cw" size="sm" /> {t(lang, "job.refreshNote")}
+                </p>
+                <div style={{ display: "flex", gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => void cancelJob()}
+                  >
+                    <Icon name="x" /> {t(lang, "job.cancelShort")}
+                  </button>
+                </div>
+              </section>
+              <section>
+                <div className="gthumbs">
+                  {job.type === "outline"
+                    ? SKELETON_KEYS.slice(0, Math.min(slideCount, 6)).map((k) => (
+                        <div
+                          key={k}
+                          className="slot sk"
+                          style={{ aspectRatio: "auto", height: 54 }}
+                        />
+                      ))
+                    : SKELETON_KEYS.slice(0, slideCount).map((k) => (
+                        <div key={k} className="slot sk" />
+                      ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {view === "outline" && deck && (
+            <div className="ol-wrap">
+              <div>
+                <div className="olhd">
+                  <h2>{t(lang, "outline.title")}</h2>
+                  <span className="badge lang">{deck.deckLang.toUpperCase()}</span>
+                  <span className="badge">
+                    <Icon name="layout-template" size="sm" />
+                    {TEMPLATE_NAMES[deck.template][lang]}
+                  </span>
+                  <span className={`badge${deck.layoutMode === "auto" ? " accent" : ""}`}>
+                    <Icon name="layout-grid" size="sm" />
+                    {deck.layoutMode === "auto"
+                      ? t(lang, "new.autoLayout")
+                      : t(lang, `layout.${deck.manualLayout ?? "bullets"}` as StringKey)}
+                  </span>
+                  <span className="badge accent">{t(lang, "dashboard.slidesCount", { n })}</span>
+                </div>
+                {resumed ? (
+                  <div className="note info" style={{ marginBottom: 14 }}>
+                    <Icon name="rotate-ccw" />
+                    <div>{t(lang, "outline.welcomeBack")}</div>
+                  </div>
+                ) : null}
+                <ol className="olist">
+                  {outline.map((item, i) => {
+                    const isCover = i === 0;
+                    const isEnd = i === n - 1;
+                    const layout = outlineLayout(item, i);
+                    return (
+                      <li
+                        // biome-ignore lint/suspicious/noArrayIndexKey: outline rows are position-based by design
+                        key={`${i}-${item.t}`}
+                        className={`oli${dragOverIdx.current === i ? " over" : ""}`}
+                        style={{ "--td": `${i * 0.05}s` } as React.CSSProperties}
+                        draggable
+                        onDragStart={(e) => {
+                          dragIdx.current = i;
+                          e.currentTarget.classList.add("drag");
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          dragOverIdx.current = i;
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const from = dragIdx.current;
+                          dragIdx.current = null;
+                          dragOverIdx.current = null;
+                          if (from === null || from === i) return;
                           const next = [...outline];
-                          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                          const [moved] = next.splice(from, 1);
+                          if (moved) next.splice(i, 0, moved);
                           scheduleSave(next);
                         }}
-                      >
-                        <ArrowUp size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost !px-2 !py-1"
-                        aria-label={t(lang, "outline.moveDown")}
-                        disabled={i === outline.length - 1}
-                        onClick={() => {
-                          if (i === outline.length - 1) return;
-                          const next = [...outline];
-                          [next[i + 1], next[i]] = [next[i], next[i + 1]];
-                          scheduleSave(next);
-                        }}
-                      >
-                        <ArrowDown size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost !px-2 !py-1"
-                        aria-label={t(lang, "outline.remove")}
-                        disabled={outline.length <= 5}
-                        style={{ color: "var(--danger)" }}
-                        onClick={() => {
-                          if (outline.length <= 5) {
-                            setOutlineMsg(t(lang, "outline.minSlides"));
-                            return;
+                        onDragEnd={(e) => {
+                          dragIdx.current = null;
+                          dragOverIdx.current = null;
+                          e.currentTarget.classList.remove("drag");
+                          for (const el of e.currentTarget.parentElement?.children ?? []) {
+                            el.classList.remove("over");
                           }
-                          scheduleSave(outline.filter((_, xi) => xi !== i));
-                          setOutlineMsg(t(lang, "outline.removed"));
                         }}
                       >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          className="gr"
+                          aria-label={t(lang, "outline.drag")}
+                          tabIndex={-1}
+                        >
+                          <Icon name="grip-vertical" />
+                        </button>
+                        <span className="n">{String(i + 1).padStart(2, "0")}</span>
+                        <div className="f">
+                          <input
+                            className="ti"
+                            value={item.t}
+                            aria-label={t(lang, "outline.slideTitle")}
+                            onChange={(e) => {
+                              const next = outline.map((x, xi) =>
+                                xi === i ? { ...x, t: e.target.value } : x,
+                              );
+                              scheduleSave(next);
+                            }}
+                          />
+                          <input
+                            className="go"
+                            value={item.purpose ?? ""}
+                            aria-label={t(lang, "outline.slideGoal")}
+                            onChange={(e) => {
+                              const next = outline.map((x, xi) =>
+                                xi === i ? { ...x, purpose: e.target.value } : x,
+                              );
+                              scheduleSave(next);
+                            }}
+                          />
+                          <span className="olay">
+                            <span className={`lchip${deck.layoutMode === "auto" ? " auto" : ""}`}>
+                              <Icon name={LAYOUT_ICON[layout]} size="sm" />
+                              {t(lang, `layout.${layout}` as StringKey)}
+                              {deck.layoutMode === "auto" && !item.ly ? (
+                                <span className="ab">{t(lang, "new.autoTag")}</span>
+                              ) : null}
+                            </span>
+                            {!isCover && !isEnd ? (
+                              <select
+                                className="lsel"
+                                aria-label={t(lang, "outline.changeLayout", { n: i + 1 })}
+                                value={item.ly ?? "auto"}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  const next = outline.map((x, xi) =>
+                                    xi === i
+                                      ? { ...x, ly: v === "auto" ? undefined : (v as SlideLayout) }
+                                      : x,
+                                  );
+                                  scheduleSave(next);
+                                }}
+                              >
+                                <option value="auto">
+                                  {deck.layoutMode === "auto"
+                                    ? t(lang, "outline.autoChoice")
+                                    : t(lang, "outline.useDeckSetting")}
+                                </option>
+                                {MIDDLE_LAYOUTS.map((l) => (
+                                  <option key={l} value={l}>
+                                    {t(lang, `layout.${l}` as StringKey)}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : null}
+                          </span>
+                        </div>
+                        <div className="acts">
+                          <button
+                            type="button"
+                            className="btn icon sm ghost"
+                            aria-label={t(lang, "outline.moveUp")}
+                            disabled={i === 0}
+                            onClick={() => {
+                              if (i === 0) return;
+                              const next = [...outline];
+                              [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                              scheduleSave(next);
+                            }}
+                          >
+                            <Icon name="arrow-up" size="sm" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn icon sm ghost"
+                            aria-label={t(lang, "outline.moveDown")}
+                            disabled={i === n - 1}
+                            onClick={() => {
+                              if (i === n - 1) return;
+                              const next = [...outline];
+                              [next[i + 1], next[i]] = [next[i], next[i + 1]];
+                              scheduleSave(next);
+                            }}
+                          >
+                            <Icon name="arrow-down" size="sm" />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn icon sm ghost"
+                            aria-label={t(lang, "outline.remove")}
+                            disabled={n <= 5}
+                            onClick={() => {
+                              if (n <= 5) {
+                                setOutlineMsg(t(lang, "outline.minSlides"));
+                                return;
+                              }
+                              scheduleSave(outline.filter((_, xi) => xi !== i));
+                              setOutlineMsg(t(lang, "outline.removed"));
+                            }}
+                          >
+                            <Icon name="trash-2" size="sm" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={n >= 10}
+                    onClick={() => {
+                      if (n >= 10) {
+                        setOutlineMsg(t(lang, "outline.maxSlides"));
+                        return;
+                      }
+                      const fresh: OutlineItem = {
+                        t: deck.deckLang === "id" ? "Slide baru" : "New slide",
+                        purpose:
+                          deck.deckLang === "id"
+                            ? "Tulis tujuan slide ini."
+                            : "Describe what this slide is for.",
+                      };
+                      const next = [...outline];
+                      next.splice(next.length - 1, 0, fresh);
+                      scheduleSave(next);
+                      setOutlineMsg(null);
+                    }}
+                  >
+                    <Icon name="plus" /> {t(lang, "outline.addSlide")}
+                  </button>
+                  <span className="hint" style={{ alignSelf: "center" }}>
+                    {n >= 10
+                      ? t(lang, "outline.maxSlides")
+                      : t(lang, "new.addSlideHint", { n: n + 1 })}
+                  </span>
+                </div>
+                {outlineMsg ? (
+                  <p className="tiny muted" style={{ marginTop: 8 }}>
+                    {outlineMsg}
+                  </p>
+                ) : null}
+              </div>
+
+              <aside className="sumc">
+                <div className="card">
+                  <h3>{t(lang, "outline.editFreeTitle")}</h3>
+                  <ul className="lims">
+                    <li>
+                      <Icon name="check" />
+                      <span>{t(lang, "outline.editFreeBody")}</span>
+                    </li>
+                    <li>
+                      <Icon name="save" />
+                      <span>{t(lang, "outline.savedDraft")}</span>
+                    </li>
+                    <li>
+                      <Icon name="languages" />
+                      <span>{t(lang, "outline.slidesIn", { lang: outlineLangName })}</span>
+                    </li>
+                  </ul>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => void regenerateOutline()}
+                  >
+                    <Icon name="refresh-cw" /> {t(lang, "outline.newWithAi")}
+                  </button>
+                  <p className="tiny muted" style={{ marginTop: -6 }}>
+                    {t(lang, "new.newOutlineNote")}
+                  </p>
+                  <div style={{ height: 1, background: "var(--line)" }} />
+                  <SourceBox
+                    lang={lang}
+                    source={source}
+                    setSource={setSource}
+                    creditState={creditState}
+                    hasKey={hasKey}
+                    provider={provider}
+                    onAddKey={() => setShowKeyModal(true)}
+                  />
+                  <button
+                    type="button"
+                    className="btn primary lg"
+                    disabled={busy || n < 5 || outline.some((s) => !s.t.trim()) || !sourceOk}
+                    onClick={() => void submitSlides()}
+                  >
+                    <Icon name="wand-sparkles" /> {t(lang, "outline.createSlides")}
+                  </button>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {view === "failed" && job && (
+            <div className="job">
+              <section className="card jcard">
+                <div className="genhero">
+                  <div className="orb err">
+                    <span />
+                    <span />
+                    <span />
+                    <Icon name="x" />
+                  </div>
+                  <div>
+                    <h2>
+                      {job.source === "free"
+                        ? `${t(lang, "job.errTitle")} ${t(lang, "job.errFreeNote")}`
+                        : t(lang, "job.errTitle")}
+                    </h2>
+                  </div>
+                </div>
+                <div className="note err">
+                  <Icon name="circle-alert" />
+                  <div>
+                    <b>{t(lang, "job.whatHappened")}:</b> {jobErrorText(lang, job.errorCode)}
+                  </div>
+                </div>
+                <ul className="lims">
+                  <li>
+                    <Icon name="save" />
+                    <span>{t(lang, "job.inputSaved")}</span>
                   </li>
-                );
-              })}
-            </ol>
+                  <li>
+                    <Icon name="rotate-ccw" />
+                    <span>{t(lang, "job.retrySame")}</span>
+                  </li>
+                  <li>
+                    <Icon name="trash-2" />
+                    <span>{t(lang, "job.tempCleanup")}</span>
+                  </li>
+                </ul>
+                {formError ? (
+                  <div className="note err" role="alert">
+                    <Icon name="circle-alert" />
+                    <div>{formError}</div>
+                  </div>
+                ) : null}
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() => void retryJob()}
+                  >
+                    <Icon name="rotate-ccw" /> {t(lang, "job.retry")}
+                  </button>
+                  {deck?.outline ? (
+                    <button type="button" className="btn" onClick={() => setView("outline")}>
+                      <Icon name="pencil" /> {t(lang, "job.editOutline")}
+                    </button>
+                  ) : null}
+                  <Link className="btn ghost" to="/dashboard">
+                    {t(lang, "job.backToDecks")}
+                  </Link>
+                </div>
+              </section>
+              <section className="card jcard">
+                <h3 style={{ fontSize: 15 }}>{t(lang, "job.ownKeyTitle")}</h3>
+                <p className="small muted">{t(lang, "job.ownKeyBody")}</p>
+                {(
+                  [
+                    ["err", "octagon-x", "provider.eRejectedT", "provider.eRejectedB"],
+                    ["warn", "circle-slash", "provider.eBillingT", "provider.eBillingB"],
+                    ["warn", "ban", "provider.eModelT", "provider.eModelB"],
+                    ["warn", "gauge", "provider.eRateT", "provider.eRateB"],
+                    ["warn", "timer-off", "provider.eTimeoutT", "provider.eTimeoutB"],
+                    ["err", "file-text", "provider.eInvalidT", "provider.eInvalidB"],
+                  ] as [string, IconName, StringKey, StringKey][]
+                ).map(([cls, icon, titleKey, bodyKey]) => (
+                  <div key={titleKey} className={`note ${cls}`}>
+                    <Icon name={icon} />
+                    <div>
+                      <b>{t(lang, titleKey)}</b> {t(lang, bodyKey)}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            </div>
+          )}
 
-            <button
-              type="button"
-              className="btn-ghost mt-4"
-              onClick={() => {
-                if (outline.length >= 10) {
-                  setOutlineMsg(t(lang, "outline.maxSlides"));
-                  return;
-                }
-                const fresh: OutlineItem = {
-                  t: deck.deckLang === "id" ? "Slide baru" : "New slide",
-                  purpose:
-                    deck.deckLang === "id"
-                      ? "Tulis tujuan slide ini."
-                      : "Describe what this slide is for.",
-                };
-                const next = [...outline];
-                next.splice(next.length - 1, 0, fresh);
-                scheduleSave(next);
-                setOutlineMsg(null);
-              }}
-            >
-              <Plus size={16} /> {t(lang, "outline.addSlide")} · {outline.length}/10
-            </button>
-            {outlineMsg ? (
-              <p className="mt-3 text-sm font-bold" style={{ color: "var(--ink-soft)" }}>
-                {outlineMsg}
-              </p>
-            ) : null}
-          </div>
-
-          <aside className="card p-5 lg:sticky lg:top-24">
-            <h3 className="font-extrabold">{t(lang, "outline.editFreeTitle")}</h3>
-            <p className="mt-2 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "outline.editFreeBody")}
-            </p>
-            <p className="mt-3 text-sm" style={{ color: "var(--ink-soft)" }}>
-              {t(lang, "outline.savedDraft")}{" "}
-              {t(lang, "outline.slidesIn", {
-                lang: deck.deckLang === "id" ? "Bahasa Indonesia" : "English",
-              })}
-            </p>
-            <button
-              type="button"
-              className="btn-ghost mt-4 w-full justify-center"
-              disabled={busy}
-              onClick={() => void regenerateOutline()}
-            >
-              <RotateCcw size={16} /> {t(lang, "outline.newWithAi")}
-            </button>
-            <button
-              type="button"
-              className="btn-primary mt-3 w-full justify-center"
-              disabled={busy || outline.length < 5 || outline.some((s) => !s.t.trim())}
-              onClick={() => void submitSlides()}
-            >
-              {busy ? <Loader2 size={18} className="spin" /> : <Sparkles size={18} />}
-              {t(lang, "outline.createSlides")}
-            </button>
-          </aside>
+          {view === "done" && deck?.content && (
+            <div className="job">
+              <section className="card jcard">
+                <div className="genhero">
+                  <div className="orb ok">
+                    <span />
+                    <span />
+                    <span />
+                    <Icon name="check" />
+                  </div>
+                  <div>
+                    <h2>{t(lang, "deck.readyTitle")}</h2>
+                    <p className="small muted">
+                      {deck.content.slides.length} {t(lang, "new.stepSlides").toLowerCase()} ·{" "}
+                      {outlineLangName} · {TEMPLATE_NAMES[deck.template][lang]}
+                    </p>
+                  </div>
+                </div>
+                {deck.source === "free" ? (
+                  <div className="note">
+                    <Icon name="sparkles" />
+                    <div>{t(lang, "deck.nowUsed")}</div>
+                  </div>
+                ) : null}
+                {deck.warningSlides > 0 ? (
+                  <div className="note warn">
+                    <Icon name="triangle-alert" />
+                    <div>{t(lang, "deck.doneWarn", { n: deck.warningSlides })}</div>
+                  </div>
+                ) : null}
+                <div className="note info">
+                  <Icon name="scan-text" />
+                  <div>{t(lang, "deck.doneReview")}</div>
+                </div>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <Link className="btn primary lg" to="/deck/$id" params={{ id: deck.id }}>
+                    <Icon name="square-pen" /> {t(lang, "dashboard.openEditor")}
+                  </Link>
+                  <a className="btn lg" href={`/present/${deck.id}`}>
+                    <Icon name="monitor-play" /> {t(lang, "deck.present")}
+                  </a>
+                </div>
+              </section>
+              <section>
+                <div className="gthumbs">
+                  {deck.content.slides.map((s, i) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static slide order from the server
+                    <div key={`${s.ly}-${i}`} className="slot">
+                      <SlidePreview
+                        slide={s}
+                        theme={deck.content?.template ?? deck.template}
+                        n={i + 1}
+                        total={deck.content?.slides.length ?? 0}
+                        frame
+                        style={{ animationDelay: `${i * 0.07}s` }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
         </div>
-      )}
-
-      {view === "done" && deck?.content && (
-        <div className="mt-8">
-          <div className="note">
-            <Check size={18} className="flex-none" />
-            <span>
-              <b>{t(lang, "deck.readyTitle")}</b> ·{" "}
-              {t(lang, "deck.slidesReady", { n: deck.content.slides.length })}
-            </span>
-          </div>
-          {deck.source === "free" ? (
-            <p className="note warn mt-3">
-              <Sparkles size={18} className="flex-none" />
-              <span>{t(lang, "dashboard.creditUsedTitle")}</span>
-            </p>
-          ) : null}
-          <p className="mt-3 text-sm" style={{ color: "var(--ink-soft)" }}>
-            {t(lang, "deck.editorNote")}
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Link to="/deck/$id" params={{ id: deck.id }} className="btn-primary">
-              <Presentation size={18} /> {t(lang, "dashboard.open")}
-            </Link>
-            <Link to="/dashboard" className="btn-ghost">
-              {t(lang, "job.backToDecks")}
-            </Link>
-          </div>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
-            {(deck.content?.slides ?? []).map((s, i) => (
-              <SlidePreview
-                // biome-ignore lint/suspicious/noArrayIndexKey: static slide order from the server
-                key={`${s.ly}-${i}`}
-                slide={s}
-                theme={deck.content?.template ?? deck.template}
-                n={i + 1}
-                total={deck.content?.slides.length ?? 0}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      </div>
 
       {showKeyModal ? (
-        <div
-          className="modalwrap"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowKeyModal(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setShowKeyModal(false);
-          }}
-        >
-          <div className="card max-w-md p-6">
-            <div className="flex items-start gap-3">
-              <span
-                className="grid h-11 w-11 flex-none place-items-center rounded-xl"
-                style={{ background: "var(--accent-soft)", color: "var(--accent-ink)" }}
-              >
-                <KeyRound size={20} />
-              </span>
-              <div>
-                <h3 className="text-lg font-extrabold">{t(lang, "new.addKey")}</h3>
-                <p className="mt-1 text-sm" style={{ color: "var(--ink-soft)" }}>
-                  {t(lang, "new.keyModalBody")}
-                </p>
-              </div>
-            </div>
-            <div className="mt-5 flex justify-end gap-3">
-              <button type="button" className="btn-ghost" onClick={() => setShowKeyModal(false)}>
+        <Modal
+          onClose={() => setShowKeyModal(false)}
+          icon="key-round"
+          title={t(lang, "new.addKey")}
+          subtitle={t(lang, "new.keyModalBody")}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setShowKeyModal(false)}>
                 {t(lang, "new.notNow")}
               </button>
-              <a href="/settings?tab=provider" className="btn-primary">
-                {t(lang, "new.openProvider")}
-              </a>
-            </div>
-          </div>
-        </div>
+              <Link className="btn primary" to="/settings" search={{ tab: "provider" }}>
+                {t(lang, "new.openProvider")} <Icon name="arrow-right" />
+              </Link>
+            </>
+          }
+        />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -1234,18 +1520,18 @@ function jobStatusText(lang: Lang, status: string): string {
   return t(lang, map[status] ?? "job.queued");
 }
 
-function jobSteps(lang: Lang, type: string) {
+function jobSteps(lang: Lang, type: string): { key: string; label: string; icon: IconName }[] {
   if (type === "outline") {
     return [
-      { key: "queued", label: t(lang, "job.queued"), icon: <Clock size={15} /> },
-      { key: "outlining", label: t(lang, "job.outlining"), icon: <ListOrdered size={15} /> },
+      { key: "queued", label: t(lang, "job.queued"), icon: "clock" },
+      { key: "outlining", label: t(lang, "job.outlining"), icon: "list-ordered" },
     ];
   }
   return [
-    { key: "queued", label: t(lang, "job.queued"), icon: <Clock size={15} /> },
-    { key: "writing", label: t(lang, "job.writing"), icon: <FileText size={15} /> },
-    { key: "validating", label: t(lang, "job.validating"), icon: <ShieldCheck size={15} /> },
-    { key: "preparing", label: t(lang, "job.preparing"), icon: <Presentation size={15} /> },
+    { key: "queued", label: t(lang, "job.queued"), icon: "clock" },
+    { key: "writing", label: t(lang, "job.writing"), icon: "file-text" },
+    { key: "validating", label: t(lang, "job.validating"), icon: "shield-check" },
+    { key: "preparing", label: t(lang, "job.preparing"), icon: "presentation" },
   ];
 }
 

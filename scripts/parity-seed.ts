@@ -49,14 +49,14 @@ overflowDeck.slides[5] = {
 
 const OUTLINE = {
   slides: [
-    { t: "Dasar Autentikasi Web", purpose: "Pembuka sesi", ly: "cover" },
-    { t: "Autentikasi vs otorisasi", purpose: "Konsep inti", ly: "bullets" },
-    { t: "Alur login sederhana", purpose: "Diagram alur", ly: "diagram" },
-    { t: "Jangan simpan password mentah", purpose: "Contoh kode hash", ly: "code" },
-    { t: "Sesi vs token", purpose: "Perbandingan netral", ly: "two" },
-    { t: "Kesalahan umum", purpose: "Hal yang sering terjadi", ly: "bullets" },
-    { t: "Sebelum rilis", purpose: "Checklist", ly: "quote" },
-    { t: "Tanya jawab", purpose: "Penutup", ly: "end" },
+    { t: "Dasar Autentikasi Web", purpose: "Membuka sesi dan menyebut apa yang akan dipelajari." },
+    { t: "Autentikasi vs otorisasi", purpose: "Membedakan dua konsep yang sering tertukar." },
+    { t: "Alur login sederhana", purpose: "Menunjukkan perjalanan kredensial sampai sesi dibuat." },
+    { t: "Jangan simpan password mentah", purpose: "Contoh kode hash dan verifikasi." },
+    { t: "Sesi vs token", purpose: "Membandingkan dua pendekatan secara netral." },
+    { t: "Kesalahan umum", purpose: "Daftar jebakan yang perlu dihindari." },
+    { t: "Sebelum rilis", purpose: "Checklist singkat untuk proyek peserta." },
+    { t: "Tanya jawab", purpose: "Menutup sesi dan membuka diskusi." },
   ],
 };
 
@@ -212,6 +212,24 @@ db.query(
   `INSERT OR REPLACE INTO daily_budget (date_utc, spent_units, cap_units) VALUES (?, 200, 200)`,
 ).run(week());
 
+// --- User E: mid-flow draft outline with free credit still available --------
+// The design `new.html?step=outline` state runs on a default (available) credit,
+// so the outline-review screens need their own available-credit owner.
+const e = await devLogin("parity-e@example.com", "Demo User");
+db.query("UPDATE users SET onboarding_done = 1 WHERE id = ?").run(e);
+db.query("DELETE FROM decks WHERE user_id = ?").run(e);
+insertDeck(e, {
+  id: "deck-outline-avail",
+  title: "Dasar Autentikasi Web",
+  lang: "id",
+  template: "technical",
+  status: "draft_outline",
+  content: null,
+  outline: OUTLINE,
+  createdMinsAgo: 12,
+});
+setLedger(e, "available");
+
 // Fresh onboarding user is created by the harness (unique email per run).
 console.log(
   JSON.stringify({
@@ -220,6 +238,7 @@ console.log(
       b: "parity-b@example.com",
       c: "parity-c@example.com",
       d: "parity-d@example.com",
+      e: "parity-e@example.com",
     },
     decks: [
       "deck-auth-tech",
@@ -227,6 +246,7 @@ console.log(
       "deck-git-min",
       "deck-overflow",
       "deck-outline",
+      "deck-outline-avail",
       "deck-failed",
     ],
   }),

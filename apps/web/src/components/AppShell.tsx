@@ -148,7 +148,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!user) return <>{children}</>;
 
-  const ownsTopbar = pathname.startsWith("/dashboard") || pathname.startsWith("/settings");
+  const ownsTopbar =
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/settings") ||
+    pathname.startsWith("/new");
   const tab = new URLSearchParams(search).get("tab");
   const act = pathname.startsWith("/dashboard")
     ? "decks"
