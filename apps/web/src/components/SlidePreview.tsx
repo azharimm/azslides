@@ -130,17 +130,20 @@ export function SlidePreview({
     body = (
       <>
         <div className="sl-flow">
-          {(s.nodes ?? []).map((nd, i) => (
-            <span key={nd} style={{ display: "contents" }}>
-              {i > 0 ? (
-                <span className="sl-edge">
-                  <span>{(s.edges ?? [])[i - 1] ?? ""}</span>
-                  <i />
-                </span>
-              ) : null}
-              <span className="sl-node">{nd}</span>
-            </span>
-          ))}
+          {(s.nodes ?? []).map((nd, i) => {
+            const occ = (s.nodes ?? []).slice(0, i).filter((x) => x === nd).length;
+            return (
+              <span key={occ > 0 ? `${nd}#${occ}` : nd} style={{ display: "contents" }}>
+                {i > 0 ? (
+                  <span className="sl-edge">
+                    <span>{(s.edges ?? [])[i - 1] ?? ""}</span>
+                    <i />
+                  </span>
+                ) : null}
+                <span className="sl-node">{nd}</span>
+              </span>
+            );
+          })}
         </div>
         {s.cap ? <p className="sl-cap">{s.cap}</p> : null}
       </>

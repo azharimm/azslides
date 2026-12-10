@@ -281,9 +281,7 @@ export function ProviderSettings() {
 
   const connectPanel = () => (
     <section className="card kform">
-      <div
-        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}
-      >
+      <div className="kform-hd">
         <h2>
           {t(lang, "provider.connect")}
           {PROVIDERS.find((p) => p.id === prov)?.label}

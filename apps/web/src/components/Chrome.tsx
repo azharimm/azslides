@@ -68,12 +68,12 @@ export function MarketingChrome({ children }: { children: ReactNode }) {
               </>
             ) : (
               <>
-                <Link className="btn ghost" to="/auth" style={{ height: 36 }}>
+                <Link className="btn ghost hide-sm" to="/auth" style={{ height: 36 }}>
                   {t(lang, "nav.signIn")}
                 </Link>
-                <Link className="btn primary" to="/auth" style={{ height: 36 }}>
+                <Link className="btn primary nav-cta" to="/auth" style={{ height: 36 }}>
                   <Icon name="sparkles" size="sm" />
-                  {t(lang, "nav.create")}
+                  <span>{t(lang, "nav.create")}</span>
                 </Link>
               </>
             )}

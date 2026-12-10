@@ -429,28 +429,26 @@ const CAPTURES = {
 
   pr: async (p) => {
     await login(p, USERS.a);
-    await p.goto(`${WEB}/present/${DECKS.authTech}`, { waitUntil: "load" });
-    await settle(p, 1500);
-    await p.keyboard.press("ArrowRight");
-    await p.keyboard.press("ArrowRight");
-    await settle(p, 500);
+    await p.goto(`${WEB}/present/${DECKS.authTech}?slide=3&hud=1&clean=1`, { waitUntil: "load" });
+    await settle(p, 1200);
   },
   "pr-presenter": async (p) => {
-    await CAPTURES.pr(p);
-    await p.keyboard.press("p");
-    await settle(p, 700);
+    await login(p, USERS.a);
+    await p.goto(`${WEB}/present/${DECKS.authTech}?view=presenter&slide=4&hud=1&clean=1&sec=1`, {
+      waitUntil: "load",
+    });
+    await settle(p, 1200);
   },
   "pr-overview": async (p) => {
-    await CAPTURES.pr(p);
-    await p.keyboard.press("o");
-    await settle(p, 700);
+    await login(p, USERS.a);
+    await p.goto(`${WEB}/present/${DECKS.authTech}?ov=1&hud=1&slide=4&clean=1`, {
+      waitUntil: "load",
+    });
+    await settle(p, 1200);
   },
   "pr-lesson": async (p) => {
-    await login(p, USERS.a);
-    await p.goto(`${WEB}/present/${DECKS.lessonEn}`, { waitUntil: "load" });
-    await settle(p, 1500);
-    await p.keyboard.press("ArrowRight");
-    await settle(p, 500);
+    await p.goto(`${WEB}/present?example=lesson&slide=3&hud=1&clean=1`, { waitUntil: "load" });
+    await settle(p, 1200);
   },
 
   "st-provider": async (p) => {

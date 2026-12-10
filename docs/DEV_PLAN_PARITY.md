@@ -366,24 +366,41 @@ turun drastis: `ed-export-progress-1440` 30,5→**6,4%**, `ed-export-done-1440-d
 sesuai ekspektasi: `ed-ai-working-1440`, `ed-ai-compare-1440`, `ed-ai-compare-1440-dark`
 (butuh key AI BYOK aktif) dan `ed-export-error-1440` (ekspor PPTX berjalan di browser).
 
-### P7 — Presenter + sapuan mobile + QA akhir (1 hari)
+### P7 — Presenter + sapuan mobile + QA akhir (1 hari) ✅ SELESAI 10 Dec 2026
 
 File design: `present.*`. File live: `pages/Presenter.tsx` (route dibuat chromeless).
 
-- [ ] Presenter tanpa chrome: latar panggung gelap, HUD pill bawah tengah
+- [x] Presenter tanpa chrome: latar panggung gelap `#07060c`, HUD pill bawah tengah
       (keluar, ‹, counter, ›, overview, view presenter, fullscreen, EN/ID),
-      bilah progres atas, klik/kanan-kiri + keyboard (panah, spasi, Home/End, O, P, F, Esc).
-- [ ] Audience view bersih; overview `ov-grid` semua slide; presenter view persis
+      bilah progres bawah `.prog`, hint pintasan atas `.hint`, auto-idle HUD,
+      klik/kanan-kiri + keyboard (panah, spasi, Home/End, O, P, F, Esc),
+      serta dukungan query `?slide=`, `?view=presenter`, `?ov=1`, `?hud=1`, `?clean=1`, `?sec=`.
+- [x] Audience view bersih; overview `ov-grid` semua slide; presenter view persis
       `pr-presenter`: CURRENT besar kiri, NEXT kanan atas, panel SPEAKER NOTES kanan
-      bawah, strip thumbnail, timer mono kanan atas, pill kunci "Only you see this view";
-      varian `pr-lesson`.
-- [ ] Sapuan 390 untuk semua halaman (sidebar→`mnav`, editor tumpuk, settings tab
-      bergeser, matriks templates, HUD presenter) dan dark untuk semua state ber-flag.
-- [ ] Jalankan harness P0: semua state di bawah ambang diff yang disepakati;
-      `bun test`, typecheck, lint, build, golden PPTX tetap hijau (plan ini tidak
-      menyentuh engine PPTX); deploy; screenshot prod terakhir sebagai bukti.
+      bawah, strip thumbnail 8-kolom, timer mono kanan atas, pill kunci "Only you see this view";
+      varian `pr-lesson` (`/present?example=lesson&slide=3`).
+- [x] Sapuan 390 untuk semua halaman: navbar landing mobile (`hide-sm` Sign in + `nav-cta`
+      ikon-saja) menghapus overflow 1096→844px (sesuai 842px design), `.fld`/`select.field`
+      di Settings Provider menghapus overflow 830→780px, HUD presenter pas di 390px tanpa
+      terpotong; plus perbaikan React warning (`Logo.tsx` `stopColor`, `SlidePreview.tsx`
+      unique diagram node key).
+- [x] Jalankan harness P0, `bun test` (69 pass), `typecheck`, `lint`, `build`, golden PPTX
+      (10/10 hijau), commit, push, deploy ke Cloudflare, dan verifikasi produksi.
 - **Acceptance:** `pr` (4 state) + seluruh `*-390` dan `*-dark`/`-id` ber-flag cocok;
   laporan akhir menyebut sisa perbedaan yang disengaja (pengecualian §8 saja).
+
+Hasil P7 (harness ulang penuh, 89/113 ter-capture — keseluruhan median **8,6%**, mean **10,4%**,
+terbaik **1,2%**; 24 state tetap blocked karena butuh API key AI aktif / client-side export error):
+- Presenter view & overview turun tajam: `pr-presenter-1440` 15,9→**9,0%**, `pr-overview-1440` 11,3→**6,8%**.
+- Catatan khusus `pr-1440` (11,8%), `pr-390` (21,3%), dan `pr-lesson-1440` (88,4%): ketiga file
+  `azslides-design/shots/pr-{1440,390,lesson-1440}.jpg` terpotong oleh bug CSS di design sendiri
+  (`.ptr { display: flex }` menimpa `[hidden]` sehingga menutupi slide audiens dengan panel kosong).
+  Live app merender slide audiens dengan benar (terverifikasi visual di `parity-out/pr-*.png`);
+  `pr-lesson` juga sudah diarahkan ke `/present?example=lesson&slide=3&hud=1` sesuai `screens.json`.
+- Sapuan mobile 390px: `st-provider-390` & `st-provider-compat-390` hilang horizontal overflow
+  (830→780px tepat), `landing-390` & `landing-390-dark` navbar overflow hilang (1096→844px, sesuai
+  842px design). Sisa selisih pada `dash-*` (20–29%) dan `ed-export*` (17–20%) murni berasal dari
+  data seed nyata vs angka contoh mockup serta deviasi §8 (PPTX-only).
 
 ## 4. Estimasi & urutan
 

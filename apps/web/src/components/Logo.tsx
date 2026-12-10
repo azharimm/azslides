@@ -15,8 +15,8 @@ export function LogoMark({ className }: { className?: string }) {
     >
       <defs>
         <linearGradient id={gid} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stop-color="#8B5CF6" />
-          <stop offset="1" stop-color="#5B21B6" />
+          <stop offset="0" stopColor="#8B5CF6" />
+          <stop offset="1" stopColor="#5B21B6" />
         </linearGradient>
       </defs>
       <rect x="4" y="4" width="56" height="56" rx="14" fill={`url(#${gid})`} />

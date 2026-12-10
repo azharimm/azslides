@@ -36,6 +36,7 @@ import {
   HardDrive,
   Hourglass,
   Info,
+  Keyboard,
   KeyRound,
   Languages,
   LayoutGrid,
@@ -56,6 +57,7 @@ import {
   NotebookPen,
   OctagonX,
   Package,
+  PanelLeft,
   Pencil,
   Plus,
   Presentation,
@@ -173,6 +175,8 @@ const ICONS = {
   "undo-2": Undo2,
   "message-square-text": MessageSquareText,
   "file-archive": FileArchive,
+  keyboard: Keyboard,
+  "panel-left": PanelLeft,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
