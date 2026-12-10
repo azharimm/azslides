@@ -56,6 +56,8 @@ function generationFetch() {
           ],
         }),
       );
+    } else if (user.includes("Return one slide object")) {
+      json = openAiText(JSON.stringify({ ly: "bullets", t: "Slide 2 revised", items: ["one"] }));
     } else {
       json = openAiText('{"ok":true}');
     }
@@ -532,5 +534,250 @@ describe("decks + jobs (Phase 4)", () => {
     });
     expect(regenFree.status).toBe(409);
     expect((await regenFree.json()).code).toBe("byok_required");
+  });
+});
+
+async function makeReadyDeck(h: Harness, email: string, idemPrefix: string) {
+  failGeneration = false;
+  const cookie = await login(h.app, email);
+  await activateKey(h.app, cookie);
+  const created = await (
+    await h.app.request("/decks", {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        mode: "notes",
+        input: "Auth basics\n- passwords\n- sessions",
+        slideCount: 5,
+        deckLang: "en",
+        template: "minimal",
+        layoutMode: "auto",
+        source: "byok",
+        idempotencyKey: `${idemPrefix}-create`,
+      }),
+    })
+  ).json();
+  await h.runJob(created.job.id);
+  const slidesRes = await h.app.request(`/decks/${created.deck.id}/jobs`, {
+    method: "POST",
+    headers: jsonHeaders(cookie),
+    body: JSON.stringify({
+      type: "slides",
+      source: "byok",
+      idempotencyKey: `${idemPrefix}-slides`,
+    }),
+  });
+  const slidesBody = await slidesRes.json();
+  await h.runJob(slidesBody.job.id);
+  const deck = await (
+    await h.app.request(`/decks/${created.deck.id}`, { headers: { cookie } })
+  ).json();
+  return { cookie, deckId: created.deck.id as string, content: deck.deck.content };
+}
+
+describe("editor + AI revise (Phase 5)", () => {
+  test("PATCH content saves manual edits and rejects broken structure", async () => {
+    const h = makeHarness();
+    const { cookie, deckId, content } = await makeReadyDeck(h, "ed@example.com", "ed1");
+
+    const broken = structuredClone(content);
+    broken.slides[0] = { ly: "bullets", t: "No cover", items: ["x"] };
+    const bad = await h.app.request(`/decks/${deckId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ content: broken }),
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).code).toBe("invalid_content");
+
+    const edited = structuredClone(content);
+    edited.title = "Editor Title XYZ";
+    edited.slides[1] = { ...edited.slides[1], t: "Edited Slide Title", notes: "edited notes" };
+    const ok = await h.app.request(`/decks/${deckId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ content: edited }),
+    });
+    expect(ok.status).toBe(200);
+    const okBody = await ok.json();
+    expect(okBody.deck.title).toBe("Editor Title XYZ");
+    expect(okBody.deck.content.slides[1].t).toBe("Edited Slide Title");
+    expect(okBody.deck.content.slides[1].notes).toBe("edited notes");
+  });
+
+  test("revise: BYOK suggestion, stale guard, apply with snapshot, undo", async () => {
+    const h = makeHarness();
+    const { cookie, deckId, content } = await makeReadyDeck(h, "rev@example.com", "rev1");
+
+    const create = await h.app.request(`/decks/${deckId}/jobs`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        type: "revise",
+        source: "byok",
+        slideIndex: 1,
+        action: "shorten",
+        idempotencyKey: "rev1-job",
+      }),
+    });
+    expect(create.status).toBe(201);
+    const job = (await create.json()).job;
+    await h.runJob(job.id);
+    const polled = await (await h.app.request(`/jobs/${job.id}`, { headers: { cookie } })).json();
+    expect(polled.job.status).toBe("done");
+    expect(polled.job.payload.resultSlide.t).toBe("Slide 2 revised");
+    expect(polled.job.payload.resultSlide.ly).toBe("bullets");
+
+    // Manual edit while AI was working makes the suggestion stale.
+    const manual = structuredClone(content);
+    manual.slides[1] = { ...manual.slides[1], t: "Manual Title" };
+    await h.app.request(`/decks/${deckId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ content: manual }),
+    });
+    const stale = await h.app.request(`/decks/${deckId}/apply-revision`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ jobId: job.id }),
+    });
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).code).toBe("stale_suggestion");
+
+    const applied = await h.app.request(`/decks/${deckId}/apply-revision`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ jobId: job.id, force: true }),
+    });
+    expect(applied.status).toBe(200);
+    const appliedBody = await applied.json();
+    expect(appliedBody.deck.content.slides[1].t).toBe("Slide 2 revised");
+    expect(appliedBody.deck.snapshot).not.toBeNull();
+    expect(appliedBody.deck.snapshot.slides[1].t).toBe("Manual Title");
+
+    // Applying twice is refused.
+    const again = await h.app.request(`/decks/${deckId}/apply-revision`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ jobId: job.id, force: true }),
+    });
+    expect(again.status).toBe(409);
+    expect((await again.json()).code).toBe("already_applied");
+
+    const undone = await h.app.request(`/decks/${deckId}/undo-revision`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(undone.status).toBe(200);
+    const undoBody = await undone.json();
+    expect(undoBody.deck.content.slides[1].t).toBe("Manual Title");
+    expect(undoBody.deck.snapshot).toBeNull();
+
+    const undoAgain = await h.app.request(`/decks/${deckId}/undo-revision`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(undoAgain.status).toBe(409);
+  });
+
+  test("revise guards: BYOK required, custom instruction limits, slide range, isolation", async () => {
+    const h = makeHarness();
+    const { cookie, deckId } = await makeReadyDeck(h, "guard5@example.com", "g5");
+
+    const free = await h.app.request(`/decks/${deckId}/jobs`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        type: "revise",
+        source: "free",
+        slideIndex: 1,
+        action: "shorten",
+        idempotencyKey: "g5-free",
+      }),
+    });
+    expect(free.status).toBe(409);
+    expect((await free.json()).code).toBe("byok_required");
+
+    const noInstr = await h.app.request(`/decks/${deckId}/jobs`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        type: "revise",
+        source: "byok",
+        slideIndex: 1,
+        action: "custom",
+        idempotencyKey: "g5-noinstr",
+      }),
+    });
+    expect(noInstr.status).toBe(400);
+
+    const longInstr = await h.app.request(`/decks/${deckId}/jobs`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        type: "revise",
+        source: "byok",
+        slideIndex: 1,
+        action: "custom",
+        instruction: "x".repeat(201),
+        idempotencyKey: "g5-long",
+      }),
+    });
+    expect(longInstr.status).toBe(400);
+
+    const badIdx = await h.app.request(`/decks/${deckId}/jobs`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        type: "revise",
+        source: "byok",
+        slideIndex: 99,
+        action: "clarify",
+        idempotencyKey: "g5-idx",
+      }),
+    });
+    expect(badIdx.status).toBe(400);
+
+    const cookieB = await login(h.app, "other5@example.com");
+    const isoApply = await h.app.request(`/decks/${deckId}/apply-revision`, {
+      method: "POST",
+      headers: jsonHeaders(cookieB),
+      body: JSON.stringify({ jobId: "job_whatever", force: true }),
+    });
+    expect(isoApply.status).toBe(404);
+    const isoUndo = await h.app.request(`/decks/${deckId}/undo-revision`, {
+      method: "POST",
+      headers: { cookie: cookieB },
+    });
+    expect(isoUndo.status).toBe(404);
+  });
+
+  test("PPTX built from an editor-edited deck carries the edited text", async () => {
+    const h = makeHarness();
+    const { cookie, deckId, content } = await makeReadyDeck(h, "pptx5@example.com", "p5");
+    const edited = structuredClone(content);
+    edited.slides[1] = {
+      ...edited.slides[1],
+      t: "GoldenEditedTitle",
+      notes: "golden edited notes",
+    };
+    const patched = await h.app.request(`/decks/${deckId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ content: edited }),
+    });
+    expect(patched.status).toBe(200);
+
+    const { deckToPptxBytes } = await import("../../../packages/pptx/src/index.ts");
+    const stored = await h.deckStore.getDeck(deckId);
+    expect(stored?.content?.slides[1]?.t).toBe("GoldenEditedTitle");
+    if (!stored?.content) throw new Error("edited deck missing from store");
+    const bytes = await deckToPptxBytes(stored.content);
+    expect(bytes.length).toBeGreaterThan(10_000);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    const raw = new TextDecoder().decode(bytes);
+    expect(raw).toContain("GoldenEditedTitle");
+    expect(raw).toContain("golden edited notes");
   });
 });

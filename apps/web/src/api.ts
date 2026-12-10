@@ -134,7 +134,7 @@ export interface DeckContent {
   slides: DeckSlide[];
 }
 
-export type JobType = "outline" | "slides";
+export type JobType = "outline" | "slides" | "revise";
 export type JobStatus =
   | "queued"
   | "outlining"
@@ -144,6 +144,15 @@ export type JobStatus =
   | "failed"
   | "cancelled";
 
+export interface JobPayload {
+  slideIndex?: number;
+  action?: "shorten" | "clarify" | "custom";
+  instruction?: string;
+  baseSlide?: DeckSlide | null;
+  resultSlide?: DeckSlide | null;
+  appliedAt?: string | null;
+}
+
 export interface JobInfo {
   id: string;
   deckId: string;
@@ -152,6 +161,7 @@ export interface JobInfo {
   source: "free" | "byok";
   errorCode: string | null;
   attempt: number;
+  payload?: JobPayload | null;
 }
 
 export interface DeckInfo {
@@ -170,6 +180,7 @@ export interface DeckInfo {
   status: "draft_outline" | "ready";
   outline: { slides: OutlineItem[] } | null;
   content: DeckContent | null;
+  snapshot: DeckContent | null;
   sizeBytes: number;
   creditReserved: boolean;
   warningSlides: number;
@@ -209,7 +220,12 @@ export const apiCreateDeck = (payload: CreateDeckPayload) =>
 export const apiGetDeck = (id: string) => aiFetch<{ deck: DeckInfo }>(`/decks/${id}`);
 export const apiPatchDeck = (
   id: string,
-  patch: { title?: string; template?: DeckTemplate; outline?: { slides: OutlineItem[] } },
+  patch: {
+    title?: string;
+    template?: DeckTemplate;
+    outline?: { slides: OutlineItem[] };
+    content?: DeckContent;
+  },
 ) =>
   aiFetch<{ deck: DeckInfo }>(`/decks/${id}`, {
     method: "PATCH",
@@ -222,7 +238,14 @@ export const apiDeleteDeck = (id: string) =>
   aiFetch<{ ok: boolean }>(`/decks/${id}`, { method: "DELETE" });
 export const apiCreateJob = (
   deckId: string,
-  payload: { type: JobType; source: "free" | "byok"; idempotencyKey: string },
+  payload: {
+    type: JobType;
+    source: "free" | "byok";
+    idempotencyKey: string;
+    slideIndex?: number;
+    action?: "shorten" | "clarify" | "custom";
+    instruction?: string;
+  },
 ) =>
   aiFetch<{ deck: DeckInfo; job: JobInfo }>(`/decks/${deckId}/jobs`, {
     method: "POST",
@@ -233,6 +256,14 @@ export const apiGetJob = (id: string) =>
   aiFetch<{ job: JobInfo; deck: DeckInfo | null }>(`/jobs/${id}`);
 export const apiCancelJob = (id: string) =>
   aiFetch<{ job: JobInfo }>(`/jobs/${id}/cancel`, { method: "POST" });
+export const apiApplyRevision = (deckId: string, jobId: string, force = false) =>
+  aiFetch<{ deck: DeckInfo; job: JobInfo }>(`/decks/${deckId}/apply-revision`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jobId, force }),
+  });
+export const apiUndoRevision = (deckId: string) =>
+  aiFetch<{ deck: DeckInfo }>(`/decks/${deckId}/undo-revision`, { method: "POST" });
 export const apiRetryJob = (id: string) =>
   aiFetch<{ job: JobInfo }>(`/jobs/${id}/retry`, { method: "POST" });
 

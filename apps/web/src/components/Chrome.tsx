@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Presentation, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { apiLogout } from "../api.ts";
@@ -25,6 +25,9 @@ export function Logo() {
 export function Chrome({ children }: { children: ReactNode }) {
   const { user, lang, setLang, setUser } = useSession();
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (l) => l.pathname });
+  // Presenter mode is a clean stage: no app chrome around the slides.
+  if (pathname.startsWith("/present/")) return <>{children}</>;
 
   const signOut = async () => {
     await apiLogout().catch(() => {});

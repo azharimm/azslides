@@ -22,6 +22,7 @@ const DashboardPage = lazyRouteComponent(() => import("./pages/Dashboard.tsx"), 
 const DeckViewPage = lazyRouteComponent(() => import("./pages/DeckView.tsx"), "DeckViewPage");
 const NewDeckPage = lazyRouteComponent(() => import("./pages/NewDeck.tsx"), "NewDeckPage");
 const PreviewPage = lazyRouteComponent(() => import("./pages/Preview.tsx"), "PreviewPage");
+const PresenterPage = lazyRouteComponent(() => import("./pages/Presenter.tsx"), "PresenterPage");
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -68,6 +69,11 @@ const deckRoute = createRoute({
   path: "/deck/$id",
   component: DeckViewPage,
 });
+const presentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/present/$id",
+  component: PresenterPage,
+});
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -87,6 +93,7 @@ const routeTree = rootRoute.addChildren([
   dashboardRoute,
   newDeckRoute,
   deckRoute,
+  presentRoute,
   settingsRoute,
   previewRoute,
 ]);

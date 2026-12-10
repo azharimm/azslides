@@ -1,8 +1,18 @@
-import type { DeckDocument, DeckSource, Outline, TemplateId } from "@azslides/shared";
+import type { DeckDocument, DeckSource, Outline, SlideBlock, TemplateId } from "@azslides/shared";
 import type { D1DatabaseLike } from "./types.ts";
 
 export type DeckStatus = "draft_outline" | "ready";
-export type JobType = "outline" | "slides";
+export type JobType = "outline" | "slides" | "revise";
+
+/** Job-specific data. For revise: base slide at request time + AI suggestion once done. */
+export interface JobPayload {
+  slideIndex?: number;
+  action?: "shorten" | "clarify" | "custom";
+  instruction?: string;
+  baseSlide?: SlideBlock | null;
+  resultSlide?: SlideBlock | null;
+  appliedAt?: string | null;
+}
 export type JobStatus =
   | "queued"
   | "outlining"
@@ -29,6 +39,8 @@ export interface DeckRecord {
   status: DeckStatus;
   outline: Outline | null;
   content: DeckDocument | null;
+  /** Pre-revision content snapshot, kept so the last AI revision can be undone. */
+  snapshot: DeckDocument | null;
   /** Ledger job id holding the free-credit reservation for outline+slides, if any. */
   creditJobId: string | null;
   deletedAt: string | null;
@@ -48,6 +60,7 @@ export interface JobRecord {
   errorCode: string | null;
   sessionId: string | null;
   keyEpoch: number;
+  payload: JobPayload | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -154,6 +167,7 @@ interface DeckRow {
   status: string;
   outline_json: string | null;
   content_json: string | null;
+  snapshot_json: string | null;
   credit_job_id: string | null;
   deleted_at: string | null;
   created_at: string;
@@ -178,6 +192,7 @@ function rowToDeck(r: DeckRow): DeckRecord {
     status: r.status === "ready" ? "ready" : "draft_outline",
     outline: r.outline_json ? (JSON.parse(r.outline_json) as Outline) : null,
     content: r.content_json ? (JSON.parse(r.content_json) as DeckDocument) : null,
+    snapshot: r.snapshot_json ? (JSON.parse(r.snapshot_json) as DeckDocument) : null,
     creditJobId: r.credit_job_id,
     deletedAt: r.deleted_at,
     createdAt: r.created_at,
@@ -197,6 +212,7 @@ interface JobRow {
   error_code: string | null;
   session_id: string | null;
   key_epoch: number;
+  payload_json: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -206,7 +222,7 @@ function rowToJob(r: JobRow): JobRecord {
     id: r.id,
     userId: r.user_id,
     deckId: r.deck_id,
-    type: r.type === "slides" ? "slides" : "outline",
+    type: r.type === "slides" ? "slides" : r.type === "revise" ? "revise" : "outline",
     status: r.status as JobStatus,
     source: r.source === "byok" ? "byok" : "free",
     idempotencyKey: r.idempotency_key,
@@ -214,6 +230,7 @@ function rowToJob(r: JobRow): JobRecord {
     errorCode: r.error_code,
     sessionId: r.session_id,
     keyEpoch: r.key_epoch ?? 0,
+    payload: r.payload_json ? (JSON.parse(r.payload_json) as JobPayload) : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -227,8 +244,8 @@ export class D1DeckStore implements DeckStore {
       .prepare(
         `INSERT INTO decks (id, user_id, title, deck_lang, template, layout_mode, manual_layout,
           slide_count, mode, input_text, audience, purpose, source, status, outline_json,
-          content_json, credit_job_id, deleted_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          content_json, snapshot_json, credit_job_id, deleted_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         deck.id,
@@ -247,6 +264,7 @@ export class D1DeckStore implements DeckStore {
         deck.status,
         deck.outline ? JSON.stringify(deck.outline) : null,
         deck.content ? JSON.stringify(deck.content) : null,
+        deck.snapshot ? JSON.stringify(deck.snapshot) : null,
         deck.creditJobId,
         deck.deletedAt,
         deck.createdAt,
@@ -279,7 +297,7 @@ export class D1DeckStore implements DeckStore {
       .prepare(
         `UPDATE decks SET title = ?, deck_lang = ?, template = ?, layout_mode = ?, manual_layout = ?,
           slide_count = ?, mode = ?, input_text = ?, audience = ?, purpose = ?, source = ?,
-          status = ?, outline_json = ?, content_json = ?, credit_job_id = ?, deleted_at = ?,
+          status = ?, outline_json = ?, content_json = ?, snapshot_json = ?, credit_job_id = ?, deleted_at = ?,
           updated_at = ? WHERE id = ?`,
       )
       .bind(
@@ -297,6 +315,7 @@ export class D1DeckStore implements DeckStore {
         next.status,
         next.outline ? JSON.stringify(next.outline) : null,
         next.content ? JSON.stringify(next.content) : null,
+        next.snapshot ? JSON.stringify(next.snapshot) : null,
         next.creditJobId,
         next.deletedAt,
         next.updatedAt,
@@ -310,8 +329,8 @@ export class D1DeckStore implements DeckStore {
     await this.db
       .prepare(
         `INSERT INTO jobs (id, user_id, deck_id, type, status, source, idempotency_key, attempt,
-          error_code, session_id, key_epoch, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          error_code, session_id, key_epoch, payload_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         job.id,
@@ -325,6 +344,7 @@ export class D1DeckStore implements DeckStore {
         job.errorCode,
         job.sessionId,
         job.keyEpoch,
+        job.payload ? JSON.stringify(job.payload) : null,
         job.createdAt,
         job.updatedAt,
       )
@@ -360,7 +380,7 @@ export class D1DeckStore implements DeckStore {
     await this.db
       .prepare(
         `UPDATE jobs SET type = ?, status = ?, source = ?, idempotency_key = ?, attempt = ?,
-          error_code = ?, session_id = ?, key_epoch = ?, updated_at = ? WHERE id = ?`,
+          error_code = ?, session_id = ?, key_epoch = ?, payload_json = ?, updated_at = ? WHERE id = ?`,
       )
       .bind(
         next.type,
@@ -371,6 +391,7 @@ export class D1DeckStore implements DeckStore {
         next.errorCode,
         next.sessionId,
         next.keyEpoch,
+        next.payload ? JSON.stringify(next.payload) : null,
         next.updatedAt,
         id,
       )

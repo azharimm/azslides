@@ -1,4 +1,4 @@
-import { generateDeck, generateOutline } from "./ai-service.ts";
+import { generateDeck, generateOutline, reviseSlide } from "./ai-service.ts";
 import { type AiStore, getAiStore, todayUtc } from "./ai-store.ts";
 import { type ByokContext, loadByok, touchByok } from "./byok.ts";
 import { type DeckRecord, type DeckStore, getDeckStore, type JobRecord } from "./decks-store.ts";
@@ -235,6 +235,41 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
         content: deck.status === "ready" ? deck.content : null,
       });
       await deps.deckStore.updateJob(job.id, { status: "done", errorCode: null });
+      return;
+    }
+
+    if (job.type === "revise") {
+      const idx = job.payload?.slideIndex;
+      const action = job.payload?.action;
+      const base =
+        job.payload?.baseSlide ?? (idx !== undefined ? deck.content?.slides[idx] : undefined);
+      if (
+        idx === undefined ||
+        (action !== "shorten" && action !== "clarify" && action !== "custom") ||
+        !deck.content ||
+        !base
+      ) {
+        await failJob(deps, job, deck, "invalid");
+        return;
+      }
+      await deps.deckStore.updateJob(job.id, {
+        status: "writing",
+        errorCode: null,
+        payload: { ...job.payload, resultSlide: null, appliedAt: null },
+      });
+      const revised = await reviseSlide(creds, base, action, {
+        instruction: job.payload?.instruction,
+        deckLang: deck.deckLang,
+        fetchFn: deps.fetchFn,
+      });
+      if (await wasCancelled()) return;
+      // Speaker notes stay untouched by a revision, whatever the model returned.
+      const result = { ...revised, notes: base.notes };
+      await deps.deckStore.updateJob(job.id, {
+        status: "done",
+        errorCode: null,
+        payload: { ...job.payload, resultSlide: result, appliedAt: null },
+      });
       return;
     }
 

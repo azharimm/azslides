@@ -49,6 +49,11 @@ function codeStatus(code: string): 400 | 401 | 404 | 409 | 413 | 429 | 503 {
     case "already_ready":
     case "not_draft":
     case "job_not_retryable":
+    case "not_ready":
+    case "no_snapshot":
+    case "stale_suggestion":
+    case "already_applied":
+    case "not_revisable":
       return 409;
     case "storage_limit":
       return 413;
@@ -244,6 +249,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       status: "draft_outline",
       outline: null,
       content: null,
+      snapshot: null,
       creditJobId: null,
       deletedAt: null,
       createdAt: now,
@@ -261,6 +267,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       errorCode: null,
       sessionId: input.source === "byok" ? (session?.id ?? null) : null,
       keyEpoch: input.source === "byok" ? (session?.keyEpoch ?? 0) : 0,
+      payload: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -311,6 +318,21 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       const base = patch.content ?? deck.content;
       if (base) patch.content = { ...base, template: patch.template };
     }
+    if (body.content !== undefined) {
+      if (deck.status !== "ready" || !deck.content) return c.json({ code: "not_ready" }, 409);
+      const parsedContent = deckSchema.safeParse(body.content);
+      if (!parsedContent.success) return c.json({ code: "invalid_content" }, 400);
+      const content = parsedContent.data;
+      const first = content.slides[0];
+      const last = content.slides[content.slides.length - 1];
+      if (content.dlang !== deck.deckLang || first?.ly !== "cover" || last?.ly !== "end") {
+        return c.json({ code: "invalid_content" }, 400);
+      }
+      patch.content = content;
+      patch.title = content.title;
+      patch.template = content.template;
+      patch.slideCount = content.slides.length;
+    }
     if (body.outline !== undefined) {
       if (deck.status !== "draft_outline") return c.json({ code: "not_draft" }, 409);
       const parsed = outlineEditSchema.safeParse(body.outline);
@@ -350,6 +372,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
         .slice(0, 200 - suffix.length)
         .join("")}${suffix}`,
       creditJobId: null,
+      snapshot: null,
       deletedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -388,7 +411,14 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     const deck = await ownedDeck(deps, store, user, c.req.param("id"));
     if (!deck) return c.json({ code: "not_found" }, 404);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const type = body.type === "slides" ? "slides" : body.type === "outline" ? "outline" : null;
+    const type =
+      body.type === "slides"
+        ? "slides"
+        : body.type === "outline"
+          ? "outline"
+          : body.type === "revise"
+            ? "revise"
+            : null;
     if (!type) return c.json({ code: "invalid_type" }, 400);
     const idemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
     if (!idemKey) return c.json({ code: "idempotency_required" }, 400);
@@ -405,7 +435,39 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     }
     const source = sourceRaw as "free" | "byok";
 
-    if (type === "slides") {
+    let revisePayload: JobRecord["payload"] = null;
+    if (type === "revise") {
+      if (deck.status !== "ready" || !deck.content) return c.json({ code: "not_ready" }, 409);
+      if (source !== "byok") return c.json({ code: "byok_required" }, 409);
+      const slideIndex = body.slideIndex;
+      if (
+        typeof slideIndex !== "number" ||
+        !Number.isInteger(slideIndex) ||
+        slideIndex < 0 ||
+        slideIndex >= deck.content.slides.length
+      ) {
+        return c.json({ code: "invalid_slide" }, 400);
+      }
+      const action = body.action;
+      if (action !== "shorten" && action !== "clarify" && action !== "custom") {
+        return c.json({ code: "invalid_action" }, 400);
+      }
+      let instruction: string | undefined;
+      if (action === "custom") {
+        const raw = typeof body.instruction === "string" ? body.instruction.trim() : "";
+        if (!raw || Array.from(raw).length > 200)
+          return c.json({ code: "invalid_instruction" }, 400);
+        instruction = raw;
+      }
+      revisePayload = {
+        slideIndex,
+        action,
+        instruction,
+        baseSlide: deck.content.slides[slideIndex],
+        resultSlide: null,
+        appliedAt: null,
+      };
+    } else if (type === "slides") {
       if (deck.status === "ready") return c.json({ code: "already_ready" }, 409);
       if (!deck.outline) return c.json({ code: "no_outline" }, 409);
     } else {
@@ -431,6 +493,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       errorCode: null,
       sessionId: source === "byok" ? (session?.id ?? null) : null,
       keyEpoch: source === "byok" ? (session?.keyEpoch ?? 0) : 0,
+      payload: revisePayload,
       createdAt: now,
       updatedAt: now,
     };
@@ -461,6 +524,74 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     }
     await enqueueJob(deps, resolveJobQueue(c.env, options), job.id);
     return c.json({ deck: publicDeck(deck, job), job: publicJob(job) }, 201);
+  });
+
+  app.post("/decks/:id/apply-revision", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const jobId = typeof body.jobId === "string" ? body.jobId : "";
+    const job = jobId ? await store.getJob(jobId) : null;
+    if (!job || job.userId !== user.id || job.deckId !== deck.id || job.type !== "revise") {
+      return c.json({ code: "not_found" }, 404);
+    }
+    if (job.status !== "done" || !job.payload?.resultSlide) {
+      return c.json({ code: "not_revisable" }, 409);
+    }
+    if (job.payload.appliedAt) return c.json({ code: "already_applied" }, 409);
+    if (!deck.content) return c.json({ code: "not_ready" }, 409);
+    const idx = job.payload.slideIndex;
+    if (idx === undefined || idx < 0 || idx >= deck.content.slides.length) {
+      return c.json({ code: "invalid_slide" }, 400);
+    }
+    const current = deck.content.slides[idx];
+    const stale = JSON.stringify(current) !== JSON.stringify(job.payload.baseSlide);
+    if (stale && body.force !== true) {
+      return c.json({ code: "stale_suggestion", job: publicJob(job) }, 409);
+    }
+    // Speaker notes of the revised slide are never changed by a revision.
+    const result = { ...job.payload.resultSlide, notes: job.payload.baseSlide?.notes };
+    const slides = deck.content.slides.map((s, i) => (i === idx ? result : s));
+    const newContent = { ...deck.content, slides };
+    if (!deckSchema.safeParse(newContent).success) {
+      return c.json({ code: "invalid_content" }, 400);
+    }
+    const saved = await store.updateDeck(deck.id, {
+      content: newContent,
+      snapshot: structuredCloneSafe(deck.content),
+      title: newContent.title,
+      slideCount: newContent.slides.length,
+    });
+    const updatedJob = await store.updateJob(job.id, {
+      payload: { ...job.payload, appliedAt: new Date().toISOString() },
+    });
+    return c.json({
+      deck: publicDeck(saved ?? { ...deck, content: newContent }, updatedJob ?? job),
+      job: publicJob(updatedJob ?? job),
+    });
+  });
+
+  app.post("/decks/:id/undo-revision", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    if (!deck.snapshot) return c.json({ code: "no_snapshot" }, 409);
+    const restored = deck.snapshot;
+    const saved = await store.updateDeck(deck.id, {
+      content: restored,
+      snapshot: null,
+      title: restored.title,
+      template: restored.template,
+      slideCount: restored.slides.length,
+    });
+    return c.json({
+      deck: publicDeck(saved ?? { ...deck, content: restored, snapshot: null }),
+    });
   });
 
   app.get("/jobs/:id", async (c) => {
@@ -524,7 +655,15 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     const deck = await ownedDeck(deps, store, user, job.deckId);
     if (!deck) return c.json({ code: "not_found" }, 404);
     if (job.type === "slides" && !deck.outline) return c.json({ code: "no_outline" }, 409);
-    if (deck.status === "ready") return c.json({ code: "already_ready" }, 409);
+    if (job.type === "revise") {
+      if (deck.status !== "ready" || !deck.content) return c.json({ code: "not_ready" }, 409);
+      const idx = job.payload?.slideIndex;
+      if (idx === undefined || idx < 0 || idx >= deck.content.slides.length) {
+        return c.json({ code: "invalid_slide" }, 400);
+      }
+    } else if (deck.status === "ready") {
+      return c.json({ code: "already_ready" }, 409);
+    }
 
     if (job.source === "byok") {
       if (!(await hasActiveByok(deps, user, session))) return c.json({ code: "no_key" }, 409);
