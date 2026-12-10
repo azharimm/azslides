@@ -3,10 +3,28 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { apiPatchSettings, fetchMe, type SessionUser } from "./api.ts";
 import { detectLang, type Lang } from "./i18n.ts";
 
+export type UiTheme = "light" | "dark";
+
+function detectTheme(): UiTheme {
+  if (typeof document !== "undefined" && document.documentElement.classList.contains("dark")) {
+    return "dark";
+  }
+  try {
+    const saved = localStorage.getItem("azslides:theme");
+    if (saved === "dark" || saved === "light") return saved;
+  } catch {
+    /* ignore */
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 interface SessionCtx {
   user: SessionUser | null;
   lang: Lang;
   deckLang: Lang;
+  theme: UiTheme;
+  setTheme: (t: UiTheme) => void;
+  toggleTheme: () => void;
   setLang: (l: Lang) => void;
   setDeckLang: (l: Lang) => void;
   refresh: () => Promise<void>;
@@ -17,6 +35,7 @@ const Ctx = createContext<SessionCtx | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [theme, setThemeState] = useState<UiTheme>(() => detectTheme());
   const [lang, setLangState] = useState<Lang>(() => detectLang());
   const [deckLang, setDeckLangState] = useState<Lang>(() => detectLang());
 
@@ -67,8 +86,35 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  const setTheme = useCallback((next: UiTheme) => {
+    setThemeState(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    try {
+      localStorage.setItem("azslides:theme", next);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme(theme === "dark" ? "light" : "dark");
+  }, [setTheme, theme]);
+
   return (
-    <Ctx.Provider value={{ user, lang, deckLang, setLang, setDeckLang, refresh, setUser }}>
+    <Ctx.Provider
+      value={{
+        user,
+        lang,
+        deckLang,
+        theme,
+        setTheme,
+        toggleTheme,
+        setLang,
+        setDeckLang,
+        refresh,
+        setUser,
+      }}
+    >
       {children}
     </Ctx.Provider>
   );

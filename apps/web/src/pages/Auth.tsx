@@ -1,6 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { CircleCheck, Database, KeyRound, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { apiDevLogin } from "../api.ts";
+import { SlidePreview } from "../components/SlidePreview.tsx";
+import { SHOWCASE } from "../examples.ts";
 import { type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
@@ -61,58 +64,124 @@ export function AuthPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md px-4 py-16">
-      <div className="card p-7">
-        <h1 className="text-2xl font-extrabold">{t(lang, "auth.title")}</h1>
-        <p className="mt-2" style={{ color: "var(--ink-soft)" }}>
-          {t(lang, "auth.body")}
-        </p>
-        {noticeKey ? (
+    <main className="auth" id="main">
+      <section className="auth-form">
+        <div className="card af-card">
+          <span className="badge spark">
+            <Sparkles size={13} /> {t(lang, "auth.before1T")}
+          </span>
+          <h1>{t(lang, "auth.title")}</h1>
+          <p style={{ color: "var(--ink-soft)" }}>{t(lang, "auth.body")}</p>
+          {noticeKey ? (
+            <p
+              className="mt-4 rounded-xl p-3 text-sm font-semibold"
+              role="status"
+              style={{
+                background: isError ? "var(--danger-soft)" : "var(--accent-soft)",
+                color: isError ? "var(--danger)" : "var(--accent-ink)",
+              }}
+            >
+              {t(lang, noticeKey)}
+            </p>
+          ) : null}
           <p
-            className="mt-4 rounded-xl p-3 text-sm font-semibold"
-            role="status"
+            className="mt-4 text-sm rounded-xl p-3.5"
             style={{
-              background: isError ? "var(--danger-soft)" : "var(--accent-soft)",
-              color: isError ? "var(--danger)" : "var(--accent-ink)",
+              color: "var(--ink-soft)",
+              background: "color-mix(in srgb, var(--ink) 4%, transparent)",
+              border: "1px solid var(--line)",
             }}
           >
-            {t(lang, noticeKey)}
+            {t(lang, "auth.policy")}
           </p>
-        ) : null}
-        <p className="mt-4 text-sm" style={{ color: "var(--ink-soft)" }}>
-          {t(lang, "auth.policy")}
-        </p>
-        {/* Full-page navigation: the API starts the Google OAuth dance. */}
-        <a
-          href="/auth/google"
-          className="mt-5 flex w-full items-center justify-center gap-3 rounded-xl border px-4 py-3 font-semibold hover:shadow-sm"
-          style={{ background: "#fff", borderColor: "#747775", color: "#1f1f1f" }}
-        >
-          <GoogleIcon /> {t(lang, "auth.google")}
-        </a>
-        {import.meta.env.DEV ? (
-          <div className="mt-3">
-            <button
-              type="button"
-              className="btn-ghost w-full justify-center"
-              disabled={devBusy}
-              onClick={() => void devLogin()}
-            >
-              {devBusy ? t(lang, "common.loading") : t(lang, "auth.devLogin")}
-            </button>
-            {devError ? (
-              <p className="mt-2 text-sm font-semibold" style={{ color: "var(--danger)" }}>
-                {t(lang, "common.retry")}: API dev-login tidak aktif (jalankan API lokal).
-              </p>
-            ) : null}
+          {/* Full-page navigation: the API starts the Google OAuth dance. */}
+          <a
+            href="/auth/google"
+            className="mt-5 flex w-full items-center justify-center gap-3 rounded-xl border px-4 py-3 font-semibold hover:shadow-sm"
+            style={{ background: "#fff", borderColor: "#747775", color: "#1f1f1f" }}
+          >
+            <GoogleIcon /> {t(lang, "auth.google")}
+          </a>
+          {import.meta.env.DEV ? (
+            <div className="mt-3">
+              <button
+                type="button"
+                className="btn-ghost w-full justify-center"
+                disabled={devBusy}
+                onClick={() => void devLogin()}
+              >
+                {devBusy ? t(lang, "common.loading") : t(lang, "auth.devLogin")}
+              </button>
+              {devError ? (
+                <p className="mt-2 text-sm font-semibold" style={{ color: "var(--danger)" }}>
+                  {t(lang, "common.retry")}: API dev-login tidak aktif (jalankan API lokal).
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <p className="mt-5 text-sm">
+            <Link to="/" style={{ color: "var(--accent-ink)" }}>
+              ← {t(lang, "auth.backHome")}
+            </Link>
+          </p>
+        </div>
+      </section>
+      <aside className="auth-side" aria-label={t(lang, "auth.beforeTitle")}>
+        <div className="as-in">
+          <div className="as-deck" aria-hidden="true">
+            <div className="as-frame">
+              <SlidePreview slide={SHOWCASE.technical.cover} theme="technical" />
+            </div>
+            <div className="as-frame">
+              <SlidePreview slide={SHOWCASE.minimal.body} theme="minimal" />
+            </div>
+            <div className="as-frame">
+              <SlidePreview slide={SHOWCASE.lesson.body} theme="lesson" />
+            </div>
           </div>
-        ) : null}
-        <p className="mt-5 text-sm">
-          <Link to="/" style={{ color: "var(--accent-ink)" }}>
-            ← {t(lang, "auth.backHome")}
-          </Link>
-        </p>
-      </div>
-    </div>
+          <div className="as-pol">
+            <h3>{t(lang, "auth.beforeTitle")}</h3>
+            <ul className="as-list">
+              <li>
+                <span className="pi spark">
+                  <Sparkles size={17} />
+                </span>
+                <div>
+                  <b>{t(lang, "auth.before1T")}</b>
+                  <small>{t(lang, "auth.before1B")}</small>
+                </div>
+              </li>
+              <li>
+                <span className="pi">
+                  <KeyRound size={17} />
+                </span>
+                <div>
+                  <b>{t(lang, "auth.before2T")}</b>
+                  <small>{t(lang, "auth.before2B")}</small>
+                </div>
+              </li>
+              <li>
+                <span className="pi ok">
+                  <CircleCheck size={17} />
+                </span>
+                <div>
+                  <b>{t(lang, "auth.before3T")}</b>
+                  <small>{t(lang, "auth.before3B")}</small>
+                </div>
+              </li>
+              <li>
+                <span className="pi">
+                  <Database size={17} />
+                </span>
+                <div>
+                  <b>{t(lang, "auth.before4T")}</b>
+                  <small>{t(lang, "auth.before4B")}</small>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+    </main>
   );
 }

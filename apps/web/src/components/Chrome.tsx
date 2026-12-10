@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { Presentation, Sparkles } from "lucide-react";
+import { Moon, Presentation, Sparkles, Sun } from "lucide-react";
 import type { ReactNode } from "react";
 import { apiLogout } from "../api.ts";
 import { type Lang, t } from "../i18n.ts";
@@ -23,7 +23,7 @@ export function Logo() {
 }
 
 export function Chrome({ children }: { children: ReactNode }) {
-  const { user, lang, setLang, setUser } = useSession();
+  const { user, lang, setLang, setUser, theme, toggleTheme } = useSession();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (l) => l.pathname });
   // Presenter mode is a clean stage: no app chrome around the slides.
@@ -36,16 +36,7 @@ export function Chrome({ children }: { children: ReactNode }) {
   };
 
   const langBtn = (l: Lang, label: string) => (
-    <button
-      type="button"
-      onClick={() => setLang(l)}
-      aria-pressed={lang === l}
-      className="px-2 py-1 rounded-md text-sm font-bold"
-      style={{
-        background: lang === l ? "var(--accent-soft)" : "transparent",
-        color: lang === l ? "var(--accent-ink)" : "var(--ink-soft)",
-      }}
-    >
+    <button type="button" onClick={() => setLang(l)} aria-pressed={lang === l}>
       {label}
     </button>
   );
@@ -53,54 +44,107 @@ export function Chrome({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col">
       <header
-        className="sticky top-0 z-10 backdrop-blur"
+        className="sticky top-0 z-40"
         style={{
-          background: "color-mix(in srgb, var(--canvas) 85%, transparent)",
+          background: "var(--glass)",
+          backdropFilter: "saturate(1.6) blur(14px)",
+          WebkitBackdropFilter: "saturate(1.6) blur(14px)",
           borderBottom: "1px solid var(--line)",
         }}
       >
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
+        <div
+          className="mx-auto flex max-w-[1200px] items-center gap-4 px-4 sm:px-7"
+          style={{ height: 66 }}
+        >
           <Link to="/" aria-label="AzSlides home">
             <Logo />
           </Link>
-          <nav
-            className="ml-4 hidden sm:flex gap-4 text-sm font-semibold"
-            style={{ color: "var(--ink-soft)" }}
-          >
-            <Link to="/" activeProps={{ style: { color: "var(--ink)" } }}>
-              {t(lang, "nav.home")}
-            </Link>
-            <Link to="/templates" activeProps={{ style: { color: "var(--ink)" } }}>
-              {t(lang, "nav.templates")}
-            </Link>
+          <nav className="ml-auto hidden items-center gap-1 lg:flex">
             {user ? (
               <>
-                <Link to="/dashboard" activeProps={{ style: { color: "var(--ink)" } }}>
+                <Link to="/" className="navlink" activeProps={{ style: { color: "var(--ink)" } }}>
+                  {t(lang, "nav.home")}
+                </Link>
+                <Link
+                  to="/templates"
+                  className="navlink"
+                  activeProps={{ style: { color: "var(--ink)" } }}
+                >
+                  {t(lang, "nav.templates")}
+                </Link>
+                <Link
+                  to="/dashboard"
+                  className="navlink"
+                  activeProps={{ style: { color: "var(--ink)" } }}
+                >
                   {t(lang, "nav.dashboard")}
                 </Link>
-                <Link to="/new" activeProps={{ style: { color: "var(--ink)" } }}>
+                <Link
+                  to="/new"
+                  className="navlink"
+                  activeProps={{ style: { color: "var(--ink)" } }}
+                >
                   {t(lang, "nav.create")}
                 </Link>
-                <Link to="/settings" activeProps={{ style: { color: "var(--ink)" } }}>
+                <Link
+                  to="/settings"
+                  className="navlink"
+                  activeProps={{ style: { color: "var(--ink)" } }}
+                >
                   {t(lang, "nav.settings")}
                 </Link>
               </>
-            ) : null}
+            ) : (
+              <>
+                <a className="navlink" href="/#how">
+                  {t(lang, "nav.how")}
+                </a>
+                <a className="navlink" href="/#examples">
+                  {t(lang, "nav.examples")}
+                </a>
+                <a className="navlink" href="/#cost">
+                  {t(lang, "nav.costs")}
+                </a>
+                <a className="navlink" href="/#privacy">
+                  {t(lang, "nav.privacy")}
+                </a>
+              </>
+            )}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            {langBtn("en", "EN")}
-            {langBtn("id", "ID")}
+          <div className="ml-auto flex items-center gap-2 lg:ml-0">
+            <span className="langsw">
+              {langBtn("en", "EN")}
+              {langBtn("id", "ID")}
+            </span>
+            <button
+              type="button"
+              className="btn-ghost hidden !px-3 sm:inline-flex"
+              onClick={toggleTheme}
+              aria-pressed={theme === "dark"}
+              style={{ height: 36 }}
+            >
+              {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
+              <span className="hidden xl:inline">
+                {theme === "dark" ? t(lang, "nav.themeDark") : t(lang, "nav.themeLight")}
+              </span>
+            </button>
             {user ? (
-              <button type="button" className="btn-ghost !py-2" onClick={() => void signOut()}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => void signOut()}
+                style={{ height: 36 }}
+              >
                 {t(lang, "nav.signOut")}
               </button>
             ) : (
               <>
-                <Link to="/auth" className="btn-ghost !py-2 hidden sm:inline-flex">
+                <Link to="/auth" className="btn-ghost hidden sm:inline-flex" style={{ height: 36 }}>
                   {t(lang, "nav.signIn")}
                 </Link>
-                <Link to="/auth" className="btn-primary !py-2">
-                  {t(lang, "nav.create")}
+                <Link to="/auth" className="btn-primary" style={{ height: 36 }}>
+                  <Sparkles size={16} />
+                  <span className="hidden sm:inline">{t(lang, "nav.create")}</span>
                 </Link>
               </>
             )}
