@@ -1,10 +1,6 @@
-import { LIMITS } from "@azslides/shared";
-import { Hono } from "hono";
+import { createApp } from "./auth.ts";
 
-export const app = new Hono();
+export { createApp };
 
-app.get("/", (c) => c.json({ name: "AzSlides API", phase: 0, limits: LIMITS }));
-
-app.get("/health", (c) => c.json({ ok: true, service: "azslides-api", phase: 0 }));
-
+const app = createApp();
 export default app;

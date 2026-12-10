@@ -1,0 +1,243 @@
+import { type Context, Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { newId, randomToken, sha256Hex } from "./crypto.ts";
+import {
+  buildGoogleAuthUrl,
+  exchangeCodeForUser,
+  type GoogleUserInfo,
+  googleConfigFromEnv,
+} from "./google.ts";
+import { getStore, InMemoryStore } from "./store.ts";
+import {
+  type ApiEnv,
+  SESSION_COOKIE,
+  SESSION_DAYS,
+  type SessionRecord,
+  STATE_COOKIE,
+  type UiLang,
+  type UserRecord,
+  type UserStore,
+} from "./types.ts";
+
+export type ApiVariables = {
+  store: UserStore;
+  user?: UserRecord;
+  session?: SessionRecord;
+};
+
+export interface AppOptions {
+  store?: UserStore;
+  allowDevLogin?: boolean;
+  googleFetch?: typeof fetch;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function isHttps(req: Request, env: ApiEnv): boolean {
+  return new URL(req.url).protocol === "https:" || env.ENV === "production";
+}
+
+function sessionCookieOpts(req: Request, env: ApiEnv) {
+  return {
+    httpOnly: true,
+    sameSite: "Lax" as const,
+    path: "/",
+    secure: isHttps(req, env),
+    maxAge: SESSION_DAYS * 24 * 60 * 60,
+  };
+}
+
+type ApiContext = Context<{ Bindings: ApiEnv; Variables: ApiVariables }>;
+
+async function issueSession(
+  c: ApiContext,
+  store: UserStore,
+  user: UserRecord,
+  env: ApiEnv,
+): Promise<void> {
+  const token = randomToken(32);
+  const now = new Date();
+  await store.createSession({
+    id: newId("ses"),
+    userId: user.id,
+    tokenHash: await sha256Hex(token),
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + SESSION_DAYS * DAY_MS).toISOString(),
+    revokedAt: null,
+  });
+  setCookie(c, SESSION_COOKIE, token, sessionCookieOpts(c.req.raw, env));
+}
+
+function webOrigin(env: ApiEnv): string {
+  return env.WEB_ORIGIN ?? "http://localhost:5173";
+}
+
+function redirectToAuth(env: ApiEnv, state: string): Response {
+  return Response.redirect(`${webOrigin(env)}/auth?state=${state}`, 302);
+}
+
+const LANGS: UiLang[] = ["en", "id"];
+
+export function createApp(options: AppOptions = {}) {
+  const app = new Hono<{ Bindings: ApiEnv; Variables: ApiVariables }>();
+
+  app.use("*", async (c, next) => {
+    const store = options.store ?? getStore(c.env?.DB);
+    c.set("store", store);
+    const token = getCookie(c, SESSION_COOKIE);
+    if (token) {
+      const session = await store.findSessionByTokenHash(await sha256Hex(token));
+      if (session && new Date(session.expiresAt).getTime() > Date.now()) {
+        const user = await store.findUserById(session.userId);
+        if (user) {
+          c.set("session", session);
+          c.set("user", user);
+        }
+      }
+    }
+    await next();
+  });
+
+  app.get("/", (c) => c.json({ name: "AzSlides API", phase: 1 }));
+  app.get("/health", (c) => c.json({ ok: true, service: "azslides-api", phase: 1 }));
+
+  // ---- Google OAuth -------------------------------------------------------
+
+  app.get("/auth/google", (c) => {
+    const cfg = googleConfigFromEnv(c.env ?? {});
+    if (!cfg) return c.json({ code: "auth_not_configured" }, 503);
+    const state = randomToken(24);
+    setCookie(c, STATE_COOKIE, state, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/auth",
+      secure: isHttps(c.req.raw, c.env ?? {}),
+      maxAge: 600,
+    });
+    return c.redirect(buildGoogleAuthUrl(cfg, state));
+  });
+
+  app.get("/auth/google/callback", async (c) => {
+    const env = c.env ?? {};
+    const cfg = googleConfigFromEnv(env);
+    if (!cfg) return c.json({ code: "auth_not_configured" }, 503);
+    const code = c.req.query("code");
+    const state = c.req.query("state");
+    const expectedState = getCookie(c, STATE_COOKIE);
+    deleteCookie(c, STATE_COOKIE, { path: "/auth" });
+    if (!code || !state || !expectedState || state !== expectedState) {
+      return redirectToAuth(env, "error");
+    }
+    let info: GoogleUserInfo;
+    try {
+      info = await exchangeCodeForUser(cfg, code, options.googleFetch ?? fetch);
+    } catch {
+      return redirectToAuth(env, "error");
+    }
+    const store = c.get("store");
+    let user = await store.findUserByGoogleSub(info.sub);
+    const isNew = !user;
+    if (!user) {
+      user = await store.createUser({
+        googleSub: info.sub,
+        email: info.email,
+        name: info.name ?? null,
+        uiLang: c.req.query("lang") === "id" ? "id" : "en",
+        deckLang: c.req.query("lang") === "id" ? "id" : "en",
+        status: "active",
+        onboardingDone: false,
+      });
+    }
+    if (user.status === "blocked") return redirectToAuth(env, "blocked");
+    await issueSession(c, store, user, env);
+    const target = isNew || !user.onboardingDone ? "/onboarding" : "/dashboard";
+    return Response.redirect(`${webOrigin(env)}${target}`, 302);
+  });
+
+  // ---- Dev-only login (local/test; disabled unless explicitly enabled) ---
+
+  app.post("/auth/dev-login", async (c) => {
+    const enabled = options.allowDevLogin ?? c.env?.ALLOW_DEV_LOGIN === "true";
+    if (!enabled) return c.json({ code: "dev_login_disabled" }, 403);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      email?: string;
+      name?: string;
+    };
+    const email = body.email ?? "demo@example.com";
+    const store = c.get("store");
+    const existing = [...(store instanceof InMemoryStore ? store.users.values() : [])].find(
+      (u) => u.email === email,
+    );
+    const user =
+      existing ??
+      (await store.createUser({
+        googleSub: null,
+        email,
+        name: body.name ?? "Demo User",
+        uiLang: "en",
+        deckLang: "en",
+        status: "active",
+        onboardingDone: false,
+      }));
+    await issueSession(c, store, user, c.env ?? {});
+    return c.json({ user });
+  });
+
+  // ---- Session / account --------------------------------------------------
+
+  app.get("/auth/me", (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    return c.json({ user });
+  });
+
+  app.post("/auth/logout", async (c) => {
+    const session = c.get("session");
+    if (session) await c.get("store").revokeSession(session.id);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  app.post("/auth/logout-all", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    await c.get("store").revokeAllSessions(user.id);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  app.patch("/settings", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const patch: Partial<UserRecord> = {};
+    if (body.uiLang !== undefined) {
+      if (!LANGS.includes(body.uiLang as UiLang)) return c.json({ code: "invalid_lang" }, 400);
+      patch.uiLang = body.uiLang as UiLang;
+    }
+    if (body.deckLang !== undefined) {
+      if (!LANGS.includes(body.deckLang as UiLang)) return c.json({ code: "invalid_lang" }, 400);
+      patch.deckLang = body.deckLang as UiLang;
+    }
+    if (body.onboardingDone !== undefined) patch.onboardingDone = Boolean(body.onboardingDone);
+    const updated = await c.get("store").updateUser(user.id, patch);
+    return c.json({ user: updated });
+  });
+
+  app.delete("/account", async (c) => {
+    const user = c.get("user");
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const body = (await c.req.json().catch(() => ({}))) as { confirm?: string };
+    if (body.confirm !== "DELETE" && body.confirm !== "HAPUS") {
+      return c.json({ code: "confirm_required", expected: ["DELETE", "HAPUS"] }, 400);
+    }
+    await c.get("store").deleteUser(user.id);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  return app;
+}
+
+export const app = createApp();
+export default app;
