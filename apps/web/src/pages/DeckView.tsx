@@ -48,6 +48,15 @@ import { LangSwitch, ThemeToggle } from "../components/ThemeToggle.tsx";
 import { TEMPLATE_NAMES, TEMPLATE_ORDER } from "../examples.ts";
 import { type Lang, type StringKey, t } from "../i18n.ts";
 import { compressImageForSlide, formatBytesShort } from "../image-compress.ts";
+import {
+  createInitialStashes,
+  createSlideStash,
+  loadStashesFromSession,
+  type SlideLayoutStash,
+  saveStashesToSession,
+  switchSlideLayout,
+  syncStashOnSlideEdit,
+} from "../lib/slide-layout.ts";
 import { useSession } from "../session.tsx";
 import { jobErrorText } from "./NewDeck.tsx";
 
@@ -190,228 +199,6 @@ function isSaveable(content: DeckContent): boolean {
   return true;
 }
 
-function extractLines(base: DeckSlide): string[] {
-  switch (base.ly) {
-    case "bullets":
-      return base.items;
-    case "two":
-      return base.cols.flatMap((c) => c.items);
-    case "cards":
-      return base.cards.map((c) => `${c.title}: ${c.body}`);
-    case "timeline":
-      return base.steps.map((st) => (st.detail ? `${st.title}: ${st.detail}` : st.title));
-    case "stats":
-      return base.items.map((it) => `${it.value} — ${it.label}`);
-    case "callout":
-      return [base.highlight, ...(base.points ?? [])];
-    case "split":
-      return base.items;
-    case "media":
-      return base.sub ? [base.sub] : [];
-    case "diagram":
-      return base.nodes;
-    case "quote":
-      return [base.quote];
-    default:
-      return [];
-  }
-}
-
-function defaultSlideFor(ly: DeckSlide["ly"], base: DeckSlide, deckLang: "en" | "id"): DeckSlide {
-  const common = { kick: base.kick, t: base.t, notes: base.notes };
-  const existingMedia = "media" in base ? base.media : undefined;
-  const point = deckLang === "id" ? "Poin baru" : "New point";
-  const col = deckLang === "id" ? "Kolom" : "Column";
-  const lines = extractLines(base).filter((x) => x.trim().length > 0);
-
-  switch (ly) {
-    case "cover":
-      return {
-        ...common,
-        ly,
-        sub: base.ly === "cover" || base.ly === "end" ? base.sub : "",
-        media: existingMedia,
-      };
-    case "end":
-      return { ...common, ly, sub: base.ly === "cover" || base.ly === "end" ? base.sub : "" };
-    case "bullets":
-      return { ...common, ly, items: lines.length ? lines.slice(0, 8) : [point] };
-    case "two":
-      if (base.ly === "two") return { ...common, ly, cols: base.cols };
-      if (base.ly === "table" && base.headers.length >= 2) {
-        return {
-          ...common,
-          ly,
-          cols: [
-            {
-              h: base.headers[0] ?? `${col} 1`,
-              items: base.rows.map((r) => r[0] || point).slice(0, 6),
-            },
-            {
-              h: base.headers[1] ?? `${col} 2`,
-              items: base.rows.map((r) => r[1] || point).slice(0, 6),
-            },
-          ],
-        };
-      }
-      return {
-        ...common,
-        ly,
-        cols: [
-          { h: `${col} 1`, items: lines.slice(0, 3).length ? lines.slice(0, 3) : [point] },
-          { h: `${col} 2`, items: lines.slice(3, 6).length ? lines.slice(3, 6) : [point] },
-        ],
-      };
-    case "code":
-      return {
-        ...common,
-        ly,
-        code: base.ly === "code" ? base.code : `// ${deckLang === "id" ? "contoh" : "example"}`,
-      };
-    case "diagram": {
-      const nodes =
-        base.ly === "diagram"
-          ? base.nodes
-          : lines.length >= 2
-            ? lines.slice(0, 4).map((x) => x.slice(0, 40))
-            : [
-                deckLang === "id" ? "Langkah 1" : "Step 1",
-                deckLang === "id" ? "Langkah 2" : "Step 2",
-              ];
-      const edges =
-        base.ly === "diagram" ? base.edges : Array.from({ length: nodes.length - 1 }, () => "");
-      return { ...common, ly, nodes, edges };
-    }
-    case "quote":
-      return {
-        ...common,
-        ly,
-        quote:
-          base.ly === "quote"
-            ? base.quote
-            : base.ly === "callout"
-              ? base.highlight
-              : (lines[0] ?? base.t),
-        by: base.ly === "quote" ? base.by : undefined,
-      };
-    case "stats":
-      if (base.ly === "stats") return { ...common, ly, items: base.items };
-      return {
-        ...common,
-        ly,
-        items: [
-          {
-            value: "01",
-            label: (lines[0] ?? (deckLang === "id" ? "Metrik utama" : "Key metric")).slice(0, 60),
-          },
-          {
-            value: "02",
-            label: (lines[1] ?? (deckLang === "id" ? "Metrik kedua" : "Second metric")).slice(
-              0,
-              60,
-            ),
-          },
-        ],
-      };
-    case "timeline": {
-      if (base.ly === "timeline") return { ...common, ly, steps: base.steps };
-      const stepWord = deckLang === "id" ? "Tahap" : "Step";
-      const src =
-        base.ly === "cards"
-          ? base.cards.map((c) => ({ title: c.title, detail: c.body }))
-          : lines.map((l) => ({ title: l.slice(0, 80), detail: undefined }));
-      const steps = Array.from({ length: Math.min(5, Math.max(3, src.length)) }, (_, i) => ({
-        step: String(i + 1).padStart(2, "0"),
-        title: src[i]?.title || `${stepWord} ${i + 1}`,
-        detail: src[i]?.detail,
-      }));
-      return { ...common, ly, steps };
-    }
-    case "table": {
-      if (base.ly === "table") return { ...common, ly, headers: base.headers, rows: base.rows };
-      if (base.ly === "two") {
-        const len = Math.max(
-          2,
-          Math.min(5, Math.max(base.cols[0].items.length, base.cols[1].items.length)),
-        );
-        return {
-          ...common,
-          ly,
-          headers: [base.cols[0].h, base.cols[1].h],
-          rows: Array.from({ length: len }, (_, i) => [
-            base.cols[0].items[i] ?? "",
-            base.cols[1].items[i] ?? "",
-          ]),
-        };
-      }
-      const hdr = deckLang === "id" ? ["Aspek", "Keterangan"] : ["Aspect", "Detail"];
-      return {
-        ...common,
-        ly,
-        headers: hdr,
-        rows: [
-          [lines[0]?.slice(0, 50) || `${col} 1`, lines[1]?.slice(0, 80) || point],
-          [lines[2]?.slice(0, 50) || `${col} 2`, lines[3]?.slice(0, 80) || point],
-        ],
-      };
-    }
-    case "cards": {
-      if (base.ly === "cards") return { ...common, ly, cards: base.cards };
-      const cardLabel = deckLang === "id" ? "Kartu" : "Card";
-      const src =
-        base.ly === "timeline"
-          ? base.steps.map((st) => ({
-              tag: st.step,
-              title: st.title,
-              body: st.detail || st.title,
-            }))
-          : lines.map((l, i) => ({
-              tag: undefined,
-              title: l.slice(0, 60) || `${cardLabel} ${i + 1}`,
-              body: l.length > 60 ? l : point,
-            }));
-      const cards = Array.from({ length: Math.min(4, Math.max(2, src.length)) }, (_, i) => ({
-        tag: src[i]?.tag,
-        title: src[i]?.title || `${cardLabel} ${i + 1}`,
-        body: src[i]?.body || point,
-      }));
-      return { ...common, ly, cards };
-    }
-    case "callout":
-      if (base.ly === "callout")
-        return { ...common, ly, highlight: base.highlight, points: base.points };
-      if (base.ly === "quote") {
-        return { ...common, ly, highlight: base.quote, points: base.by ? [base.by] : undefined };
-      }
-      return {
-        ...common,
-        ly,
-        highlight: lines[0] ?? base.t,
-        points: lines.slice(1, 4).length ? lines.slice(1, 4) : undefined,
-      };
-    case "split":
-      return {
-        ...common,
-        ly,
-        p: base.ly === "bullets" || base.ly === "split" ? base.p : undefined,
-        items: lines.length ? lines.slice(0, 6) : [point],
-        media: existingMedia,
-      };
-    case "media":
-      return {
-        ...common,
-        ly,
-        sub:
-          base.ly === "media"
-            ? base.sub
-            : base.ly === "cover" || base.ly === "end"
-              ? base.sub
-              : lines[0],
-        media: existingMedia,
-      };
-  }
-}
-
 /** Loading skeleton mirroring the full-bleed Editor layout (topbar, rail, stage, panel). */
 function EditorSkeleton({ label }: { label: string }) {
   return (
@@ -539,9 +326,25 @@ export function DeckViewPage() {
   const themeWrapRef = useRef<HTMLDivElement>(null);
   const curRef = useRef(0);
   curRef.current = cur;
-  const lastDeleted = useRef<{ slide: DeckSlide; index: number } | null>(null);
+  const lastDeleted = useRef<{ slide: DeckSlide; index: number; stash?: SlideLayoutStash } | null>(
+    null,
+  );
+  const slideStashesRef = useRef<SlideLayoutStash[]>([]);
   const id = window.location.pathname.split("/").filter(Boolean)[1] ?? "";
   const draftKey = `azslides:draft:${id}`;
+  const stashKey = `azslides:layout-stash:${id}`;
+
+  const commitStashes = useCallback(
+    (next: SlideLayoutStash[]) => {
+      slideStashesRef.current = next;
+      try {
+        saveStashesToSession(window.sessionStorage, stashKey, next);
+      } catch {
+        /* ignore private mode */
+      }
+    },
+    [stashKey],
+  );
 
   useEffect(() => {
     document.body.classList.add("pg-editor");
@@ -725,6 +528,11 @@ export function DeckViewPage() {
           /* corrupted local draft: fall back to server copy */
         }
         contentRef.current = initial;
+        try {
+          commitStashes(loadStashesFromSession(window.sessionStorage, stashKey, initial.slides));
+        } catch {
+          commitStashes(createInitialStashes(initial.slides));
+        }
         setContent(initial);
         void apiListDeckAssets(id)
           .then((res) => {
@@ -738,7 +546,7 @@ export function DeckViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, id, draftKey]);
+  }, [authReady, user, id, draftKey, stashKey, commitStashes]);
 
   // Arrow-key slide navigation when not typing in inputs.
   useEffect(() => {
@@ -844,7 +652,24 @@ export function DeckViewPage() {
   };
 
   const updateSlide = (next: DeckSlide, index = safeCur) => {
+    const nextStashes = [...slideStashesRef.current];
+    nextStashes[index] = syncStashOnSlideEdit(slides[index], next, nextStashes[index]);
+    commitStashes(nextStashes);
     updateContent({ ...content, slides: slides.map((s, i) => (i === index ? next : s)) });
+  };
+
+  const switchLayout = (targetLy: DeckSlide["ly"]) => {
+    if (!slide || slide.ly === targetLy) return;
+    const { nextSlide, nextStash } = switchSlideLayout(
+      slide,
+      targetLy,
+      slideStashesRef.current[safeCur],
+      content.dlang,
+    );
+    const nextStashes = [...slideStashesRef.current];
+    nextStashes[safeCur] = nextStash;
+    commitStashes(nextStashes);
+    updateContent({ ...content, slides: slides.map((s, i) => (i === safeCur ? nextSlide : s)) });
   };
 
   const discardLocal = () => {
@@ -855,6 +680,7 @@ export function DeckViewPage() {
     }
     dirtyRef.current = false;
     contentRef.current = serverDeck.content;
+    if (serverDeck.content) commitStashes(createInitialStashes(serverDeck.content.slides));
     setContent(serverDeck.content);
     setShowLocalBanner(false);
     setSaveState("saved");
@@ -896,9 +722,13 @@ export function DeckViewPage() {
       showToast(t(lang, "editor.maxSlidesErr"), { err: true });
       return;
     }
-    const fresh = defaultSlideFor("bullets", slide, content.dlang);
-    fresh.t = content.dlang === "id" ? "Slide baru" : "New slide";
+    const fresh: DeckSlide = {
+      ly: "bullets",
+      t: content.dlang === "id" ? "Slide baru" : "New slide",
+      items: [content.dlang === "id" ? "Poin baru" : "New point"],
+    };
     const next = [...slides, fresh];
+    commitStashes([...slideStashesRef.current, createSlideStash(fresh)]);
     updateContent({ ...content, slides: next });
     setCur(next.length - 1);
   };
@@ -912,6 +742,12 @@ export function DeckViewPage() {
     const copy = JSON.parse(JSON.stringify(slide)) as DeckSlide;
     const next = [...slides];
     next.splice(safeCur + 1, 0, copy);
+    const nextStashes = [...slideStashesRef.current];
+    const sourceStash = nextStashes[safeCur]
+      ? (JSON.parse(JSON.stringify(nextStashes[safeCur])) as SlideLayoutStash)
+      : createSlideStash(copy);
+    nextStashes.splice(safeCur + 1, 0, sourceStash);
+    commitStashes(nextStashes);
     updateContent({ ...content, slides: next });
     setCur(safeCur + 1);
   };
@@ -922,8 +758,13 @@ export function DeckViewPage() {
       showToast(t(lang, "outline.minSlides"), { err: true });
       return;
     }
-    lastDeleted.current = { slide, index: safeCur };
+    lastDeleted.current = {
+      slide,
+      index: safeCur,
+      stash: slideStashesRef.current[safeCur],
+    };
     const next = slides.filter((_, i) => i !== safeCur);
+    commitStashes(slideStashesRef.current.filter((_, i) => i !== safeCur));
     updateContent({ ...content, slides: next });
     setCur(Math.min(safeCur, next.length - 1));
     showToast(t(lang, "editor.deleted"), {
@@ -934,7 +775,11 @@ export function DeckViewPage() {
         const curContent = contentRef.current;
         if (!curContent) return;
         const restored = [...curContent.slides];
-        restored.splice(Math.min(gone.index, restored.length), 0, gone.slide);
+        const insertAt = Math.min(gone.index, restored.length);
+        restored.splice(insertAt, 0, gone.slide);
+        const restoredStashes = [...slideStashesRef.current];
+        restoredStashes.splice(insertAt, 0, gone.stash ?? createSlideStash(gone.slide));
+        commitStashes(restoredStashes);
         updateContent({ ...curContent, slides: restored });
         setCur(gone.index);
       },
@@ -958,6 +803,10 @@ export function DeckViewPage() {
     const next = [...slides];
     next[safeCur] = first;
     next.splice(safeCur + 1, 0, second);
+    const nextStashes = [...slideStashesRef.current];
+    nextStashes[safeCur] = syncStashOnSlideEdit(slide, first, nextStashes[safeCur]);
+    nextStashes.splice(safeCur + 1, 0, createSlideStash(second));
+    commitStashes(nextStashes);
     updateContent({ ...content, slides: next });
     showToast(t(lang, "editor.splitDone"));
   };
@@ -1027,6 +876,7 @@ export function DeckViewPage() {
       setServerDeck(res.deck);
       if (res.deck.content) {
         contentRef.current = res.deck.content;
+        commitStashes(createInitialStashes(res.deck.content.slides));
         setContent(res.deck.content);
       }
       setRevise({ phase: "idle" });
@@ -1055,6 +905,7 @@ export function DeckViewPage() {
       setServerDeck(res.deck);
       if (res.deck.content) {
         contentRef.current = res.deck.content;
+        commitStashes(createInitialStashes(res.deck.content.slides));
         setContent(res.deck.content);
       }
       setRevise({ phase: "idle" });
@@ -1516,6 +1367,10 @@ export function DeckViewPage() {
                   if (!moved) return;
                   nextSlides.splice(i, 0, moved);
                   if (nextSlides[0]?.ly !== "cover") return;
+                  const nextStashes = [...slideStashesRef.current];
+                  const [movedStash] = nextStashes.splice(from, 1);
+                  nextStashes.splice(i, 0, movedStash ?? createSlideStash(moved));
+                  commitStashes(nextStashes);
                   updateContent({ ...content, slides: nextSlides });
                   setCur(i);
                 }}
@@ -1722,7 +1577,7 @@ export function DeckViewPage() {
                           disabled={!allowed}
                           onClick={() => {
                             if (allowed && slide.ly !== l.ly) {
-                              updateSlide(defaultSlideFor(l.ly, slide, content.dlang));
+                              switchLayout(l.ly);
                             }
                           }}
                         >
