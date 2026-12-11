@@ -8736,3 +8736,24 @@ body.pg-editor {
   background: rgba(15, 23, 42, 0.55);
   color: #fff;
 }
+
+/* ---- Editor loading skeleton ---- */
+.ed-skel .ed-skel-slide {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  border-radius: 14px;
+}
+.ed-skel .ed-skel-notes {
+  display: grid;
+  gap: 8px;
+}
+.ed-skel .ed-skel-pbody {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.ed-skel .ed-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}

@@ -408,9 +408,83 @@ function defaultSlideFor(ly: DeckSlide["ly"], base: DeckSlide, deckLang: "en" | 
   }
 }
 
+/** Loading skeleton mirroring the full-bleed Editor layout (topbar, rail, stage, panel). */
+function EditorSkeleton({ label }: { label: string }) {
+  return (
+    <section className="ed ed-skel" aria-busy="true" aria-label={label}>
+      <span className="sr-only">{label}</span>
+      <div className="etop" aria-hidden="true">
+        <span className="sk" style={{ width: 34, height: 34, borderRadius: 10 }} />
+        <span className="sk hide-sm" style={{ width: 28, height: 28, borderRadius: 8 }} />
+        <div className="etitle">
+          <span className="sk" style={{ height: 18, width: "min(280px, 55vw)" }} />
+          <div className="emeta" style={{ paddingLeft: 0, marginTop: 4 }}>
+            <span className="sk" style={{ height: 14, width: 36, borderRadius: 999 }} />
+            <span className="sk" style={{ height: 14, width: 96 }} />
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <span className="sk hide-sm" style={{ height: 22, width: 64, borderRadius: 999 }} />
+          <span className="sk" style={{ height: 34, width: 88, borderRadius: 10 }} />
+          <span className="sk" style={{ height: 34, width: 96, borderRadius: 10 }} />
+        </div>
+      </div>
+      <div className="ebody" aria-hidden="true">
+        <div className="rail">
+          <div className="rail-hd">
+            <span className="sk" style={{ height: 14, width: 64 }} />
+            <span className="sk" style={{ height: 14, width: 24 }} />
+          </div>
+          <div className="rlist">
+            {[0, 1, 2, 3].map((k) => (
+              <div key={k} className="ri" style={{ cursor: "default" }}>
+                <span className="sk rn" style={{ width: 14, height: 12, marginTop: 4 }} />
+                <div className="sk" style={{ aspectRatio: "16 / 9", borderRadius: 7 }} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="stage">
+          <div className="canvas">
+            <div className="cv-in">
+              <div className="sk ed-skel-slide" />
+            </div>
+          </div>
+          <div className="cv-bar">
+            <span className="sk" style={{ width: 30, height: 30, borderRadius: 9 }} />
+            <span className="sk" style={{ width: 42, height: 14 }} />
+            <span className="sk" style={{ width: 30, height: 30, borderRadius: 9 }} />
+          </div>
+          <div className="notes card ed-skel-notes">
+            <span className="sk" style={{ height: 14, width: 118 }} />
+            <span className="sk" style={{ height: 54, width: "100%", borderRadius: 10 }} />
+          </div>
+        </div>
+        <div className="panel">
+          <div className="tabs" style={{ padding: "10px 14px", gap: 8 }}>
+            <span className="sk" style={{ height: 34, flex: 1, borderRadius: 10 }} />
+            <span className="sk" style={{ height: 34, flex: 1, borderRadius: 10 }} />
+          </div>
+          <div className="pbody ed-skel-pbody">
+            <span className="sk" style={{ height: 12, width: 72 }} />
+            <div className="ed-skel-grid">
+              {[0, 1, 2, 3, 4, 5].map((k) => (
+                <span key={k} className="sk" style={{ height: 48, borderRadius: 10 }} />
+              ))}
+            </div>
+            <span className="sk" style={{ height: 12, width: 64, marginTop: 6 }} />
+            <span className="sk" style={{ height: 38, width: "100%", borderRadius: 10 }} />
+            <span className="sk" style={{ height: 84, width: "100%", borderRadius: 10 }} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function DeckViewPage() {
   const navigate = useNavigate();
-  const { lang, user } = useSession();
+  const { lang, user, authReady } = useSession();
   const [serverDeck, setServerDeck] = useState<DeckInfo | null>(null);
   const [content, setContent] = useState<DeckContent | null>(null);
   const [missing, setMissing] = useState(false);
@@ -564,13 +638,14 @@ export function DeckViewPage() {
   );
 
   useEffect(() => {
+    if (!authReady || !user) return;
     void apiGetAiKey()
       .then(setAiKey)
       .catch(() => undefined);
-  }, []);
+  }, [authReady, user]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!authReady || !user || !id) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -614,7 +689,7 @@ export function DeckViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [id, draftKey]);
+  }, [authReady, user, id, draftKey]);
 
   // Arrow-key slide navigation when not typing in inputs.
   useEffect(() => {
@@ -663,6 +738,10 @@ export function DeckViewPage() {
     return () => window.clearInterval(timer);
   }, [workingJobId]);
 
+  if (!authReady) {
+    return <EditorSkeleton label={t(lang, "common.loading")} />;
+  }
+
   if (!user) {
     return (
       <div className="content" style={{ maxWidth: 640, paddingTop: 56 }}>
@@ -693,14 +772,7 @@ export function DeckViewPage() {
   }
 
   if (!content || !serverDeck) {
-    return (
-      <div className="content" style={{ maxWidth: 640, paddingTop: 56 }}>
-        <p className="muted" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <Icon name="loader-circle" className="spin" />
-          {t(lang, "common.loading")}
-        </p>
-      </div>
-    );
+    return <EditorSkeleton label={t(lang, "common.loading")} />;
   }
 
   const deckId = serverDeck.id;
