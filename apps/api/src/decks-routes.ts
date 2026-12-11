@@ -488,13 +488,14 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     const newDeckId = newId("deck");
     const clonedContent = deck.content ? structuredCloneSafe(deck.content) : null;
     const idMap = new Map<string, string>();
+    const pendingAssets: AssetRecord[] = [];
     for (const srcAsset of sourceAssets) {
       const blob = await assetBlob.get(srcAsset.storageKey);
       if (!blob) continue;
       const clonedId = newId("ast");
       const storageKey = buildAssetStorageKey(user.id, newDeckId, clonedId, srcAsset.mime);
       await assetBlob.put(storageKey, blob.data, srcAsset.mime);
-      await assetMeta.createAsset({
+      pendingAssets.push({
         ...srcAsset,
         id: clonedId,
         deckId: newDeckId,
@@ -528,8 +529,18 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       outline: deck.outline ? structuredCloneSafe(deck.outline) : null,
       content: clonedContent,
     };
-    // A duplicated draft has no running job; content (if any) stays ready.
-    await store.createDeck(copy);
+    // Insert the parent deck before its deck_assets rows (D1 enforces FK constraints).
+    try {
+      await store.createDeck(copy);
+      for (const clonedAsset of pendingAssets) {
+        await assetMeta.createAsset(clonedAsset);
+      }
+    } catch (err) {
+      await Promise.all(
+        pendingAssets.map((a) => assetBlob.delete(a.storageKey).catch(() => undefined)),
+      );
+      throw err;
+    }
     return c.json({ deck: publicDeck(copy, null) }, 201);
   });
 
