@@ -1148,8 +1148,30 @@ h4 {
 .sl-media-cap {
   font-size: 1.35cqw;
   line-height: 1.3;
-  opacity: 0.78;
+  opacity: 0.82;
   text-align: center;
+}
+.sl-media-cap a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sl-cover-credit {
+  position: absolute;
+  right: 2.2cqw;
+  bottom: 1.4cqw;
+  z-index: 2;
+  padding: 0.35cqw 0.8cqw;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: 1.2cqw;
+  line-height: 1.3;
+}
+.sl-cover-credit a {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .sl-media-box.is-empty {
   border-radius: 1.5cqw;
@@ -8704,27 +8726,34 @@ body.pg-editor {
 }
 .ed-stock-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .ed-stock-item {
   position: relative;
   aspect-ratio: 16 / 10;
-  border-radius: 6px;
+  border-radius: 7px;
   overflow: hidden;
   border: 1px solid var(--line);
-  padding: 0;
   background: var(--surface);
-  cursor: pointer;
 }
-.ed-stock-item:hover:not(:disabled) {
+.ed-stock-item:hover {
   border-color: var(--accent);
 }
-.ed-stock-item:disabled {
+.ed-stock-pick {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.ed-stock-pick:disabled {
   opacity: 0.7;
   cursor: wait;
 }
-.ed-stock-item img {
+.ed-stock-pick img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -8732,19 +8761,26 @@ body.pg-editor {
 }
 .ed-stock-badge {
   position: absolute;
-  left: 3px;
-  right: 3px;
-  bottom: 3px;
-  padding: 1px 4px;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 5px;
   border-radius: 4px;
-  background: rgba(15, 23, 42, 0.76);
+  background: rgba(15, 23, 42, 0.8);
   color: #fff;
-  font-size: 9px;
-  line-height: 1.3;
-  white-space: nowrap;
+  font-size: 9.5px;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
   text-align: left;
+  z-index: 1;
+}
+.ed-stock-badge a {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 1px;
 }
 .ed-stock-spin {
   position: absolute;

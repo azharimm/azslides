@@ -1230,6 +1230,7 @@ describe("editor + AI revise (Phase 5)", () => {
       return generationFetch()(input, init);
     }) as typeof fetch;
 
+    const downloadPings: string[] = [];
     const unsplashStockFetch = (async (input: string | URL | Request) => {
       const u = String(input);
       if (u.startsWith("https://api.unsplash.com/search/photos")) {
@@ -1243,7 +1244,14 @@ describe("editor + AI revise (Phase 5)", () => {
                 width: 1600,
                 height: 1000,
                 alt_description: `Photo of ${q}`,
-                user: { name: "Budi Santoso" },
+                user: {
+                  name: "Budi Santoso",
+                  username: "budisantoso",
+                  links: { html: "https://unsplash.com/@budisantoso" },
+                },
+                links: {
+                  download_location: `https://api.unsplash.com/photos/u-${slug}/download?ixid=123`,
+                },
                 urls: {
                   small: `https://images.unsplash.com/photo-${slug}?w=400`,
                   raw: `https://images.unsplash.com/photo-${slug}?ixid=123`,
@@ -1253,6 +1261,13 @@ describe("editor + AI revise (Phase 5)", () => {
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
+      }
+      if (u.startsWith("https://api.unsplash.com/photos/") && u.includes("/download")) {
+        downloadPings.push(u);
+        return new Response(JSON.stringify({ url: "https://images.unsplash.com/ok" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       }
       if (u.startsWith("https://images.unsplash.com/photo-")) {
         return new Response(validJpg.slice(), { status: 200 });
@@ -1278,6 +1293,10 @@ describe("editor + AI revise (Phase 5)", () => {
     expect(searchBody.configured).toBe(true);
     expect(searchBody.provider).toBe("unsplash");
     expect(searchBody.photos[0].fetchUrl).toContain("w=1280");
+    expect(searchBody.photos[0].photographerUrl).toContain("utm_source=AzSlides");
+    expect(searchBody.photos[0].photographerUrl).toContain("utm_medium=referral");
+    expect(searchBody.photos[0].providerUrl).toContain("utm_source=AzSlides");
+    expect(searchBody.photos[0].downloadLocation).toContain("/download?ixid=123");
 
     // Generate deck -> auto-fills cover, split, and media with stock assets while stripping imageQuery.
     const createRes = await h.app.request("/decks", {
@@ -1315,6 +1334,10 @@ describe("editor + AI revise (Phase 5)", () => {
     expect(readyDeck.status).toBe("ready");
     expect(readyDeck.content.slides[0].media.assetId).toBeTruthy();
     expect(readyDeck.content.slides[0].media.credit).toBe("Budi Santoso · Unsplash");
+    expect(readyDeck.content.slides[0].media.hotlinkUrl).toContain("images.unsplash.com");
+    expect(readyDeck.content.slides[0].media.creditUrl).toContain("utm_source=AzSlides");
+    expect(readyDeck.content.slides[0].media.providerUrl).toContain("utm_source=AzSlides");
+    expect(downloadPings.length).toBe(3);
     expect(readyDeck.content.slides[0].imageQuery).toBeUndefined();
     expect(readyDeck.content.slides[1].ly).toBe("split");
     expect(readyDeck.content.slides[1].media.assetId).toBeTruthy();
@@ -1354,6 +1377,7 @@ describe("editor + AI revise (Phase 5)", () => {
         provider: picked.provider,
         photoId: picked.id,
         fetchUrl: picked.fetchUrl,
+        downloadLocation: picked.downloadLocation,
         alt: picked.alt,
         credit: picked.credit,
       }),
@@ -1362,6 +1386,11 @@ describe("editor + AI revise (Phase 5)", () => {
     const importBody = await importRes.json();
     expect(importBody.asset.source).toBe("unsplash");
     expect(importBody.asset.credit).toBe("Budi Santoso · Unsplash");
+    expect(importBody.hotlinkUrl).toContain("images.unsplash.com");
+    expect(importBody.creditUrl).toContain("utm_source=AzSlides");
+    expect(importBody.providerUrl).toContain("utm_source=AzSlides");
+    expect(downloadPings.length).toBe(4);
+    expect(downloadPings[3]).toContain("ixid=123");
 
     // Graceful degradation: if stock API fails (429/500) during generation, job still succeeds
     // and unresolved split/media slides downgrade to bullets/callout without broken media.

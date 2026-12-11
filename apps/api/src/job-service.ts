@@ -33,6 +33,7 @@ import {
   sanitizeStockQuery,
   searchStockPhotos,
   stockConfigFromEnv,
+  triggerStockDownload,
 } from "./stock-service.ts";
 import type { ApiEnv, KvLike } from "./types.ts";
 
@@ -515,6 +516,10 @@ async function populateStockAndFallback(
           continue;
         }
 
+        await triggerStockDownload(deps.stockConfig, candidate, {
+          fetchFn: deps.stockFetchFn,
+        });
+
         createdAssets.push(record);
         usedPhotoKeys.add(key);
         assetCount++;
@@ -525,6 +530,9 @@ async function populateStockAndFallback(
           assetId: record.id,
           alt: (candidate.alt || slide.t || "Slide photo").slice(0, 240),
           credit: candidate.credit,
+          hotlinkUrl: candidate.fetchUrl,
+          creditUrl: candidate.photographerUrl,
+          providerUrl: candidate.providerUrl,
           position: slide.ly === "cover" ? "right" : splitToggle++ % 2 === 0 ? "right" : "left",
           fit: "cover",
         };

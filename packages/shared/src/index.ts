@@ -62,11 +62,28 @@ export const cardItemSchema = z.object({
 });
 export type CardItem = z.infer<typeof cardItemSchema>;
 
+const safeHttpsUrl = (maxLen = 600) =>
+  z
+    .string()
+    .url()
+    .max(maxLen)
+    .refine((raw) => {
+      try {
+        const u = new URL(raw);
+        return u.protocol === "https:" && !u.username && !u.password && !u.port;
+      } catch {
+        return false;
+      }
+    }, "URL must use https without credentials or custom port");
+
 export const slideMediaSchema = z.object({
   assetId: z.string().regex(/^[a-zA-Z0-9_-]{4,80}$/),
   alt: z.string().max(240),
   caption: z.string().max(240).optional(),
   credit: z.string().max(160).optional(),
+  hotlinkUrl: safeHttpsUrl(600).optional(),
+  creditUrl: safeHttpsUrl(400).optional(),
+  providerUrl: safeHttpsUrl(400).optional(),
   position: z.enum(["left", "right", "cover"]).optional(),
   fit: z.enum(["cover", "contain"]).optional(),
 });

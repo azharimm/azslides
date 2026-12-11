@@ -325,6 +325,9 @@ export interface StockPhotoItem {
   alt: string;
   credit: string;
   photographer: string;
+  photographerUrl: string;
+  providerUrl: string;
+  downloadLocation?: string;
   width: number;
   height: number;
 }
@@ -342,11 +345,19 @@ export const apiImportStockAsset = (
     provider: "unsplash" | "pexels";
     photoId: string;
     fetchUrl?: string;
+    downloadLocation?: string;
     alt?: string;
     credit?: string;
   },
 ) =>
-  aiFetch<{ asset: DeckAsset; alt?: string; quota: DeckQuota }>(`/decks/${deckId}/assets/stock`, {
+  aiFetch<{
+    asset: DeckAsset;
+    alt?: string;
+    hotlinkUrl?: string;
+    creditUrl?: string;
+    providerUrl?: string;
+    quota: DeckQuota;
+  }>(`/decks/${deckId}/assets/stock`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),

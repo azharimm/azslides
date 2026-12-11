@@ -24,6 +24,98 @@ const ul = (items: string[]) => (
   </ul>
 );
 
+function isAllowedStockHotlink(rawUrl: string | undefined): rawUrl is string {
+  if (!rawUrl) return false;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    const host = u.hostname.toLowerCase();
+    return (
+      host === "images.unsplash.com" || host === "plus.unsplash.com" || host === "images.pexels.com"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isSafeHttpsLink(rawUrl: string | undefined): rawUrl is string {
+  if (!rawUrl) return false;
+  try {
+    const u = new URL(rawUrl);
+    return u.protocol === "https:" && !u.username && !u.password && !u.port;
+  } catch {
+    return false;
+  }
+}
+
+function parseCreditParts(credit: string | undefined): {
+  photographer: string;
+  providerLabel: string;
+} {
+  if (!credit) return { photographer: "Creator", providerLabel: "Unsplash" };
+  const sep = " · ";
+  const idx = credit.lastIndexOf(sep);
+  if (idx === -1) return { photographer: credit, providerLabel: "Unsplash" };
+  return {
+    photographer: credit.slice(0, idx).trim() || "Creator",
+    providerLabel: credit.slice(idx + sep.length).trim() || "Unsplash",
+  };
+}
+
+function SlideCredit({ media }: { media: SlideMedia }) {
+  if (isSafeHttpsLink(media.creditUrl) && isSafeHttpsLink(media.providerUrl)) {
+    const { photographer, providerLabel } = parseCreditParts(media.credit);
+    return (
+      <>
+        Photo by{" "}
+        <a
+          href={media.creditUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {photographer}
+        </a>{" "}
+        on{" "}
+        <a
+          href={media.providerUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {providerLabel}
+        </a>
+      </>
+    );
+  }
+  return <>{media.credit}</>;
+}
+
+function SlideMediaImg({
+  media,
+  alt,
+  className,
+}: {
+  media: SlideMedia;
+  alt: string;
+  className: string;
+}) {
+  const hotlink = isAllowedStockHotlink(media.hotlinkUrl) ? media.hotlinkUrl : null;
+  const [failedHotlink, setFailedHotlink] = useState<string | null>(null);
+  const src = hotlink && failedHotlink !== hotlink ? hotlink : mediaUrl(media.assetId);
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      loading="lazy"
+      onError={() => {
+        if (hotlink && failedHotlink !== hotlink) setFailedHotlink(hotlink);
+      }}
+    />
+  );
+}
+
 function MediaBox({
   media,
   className,
@@ -53,22 +145,29 @@ function MediaBox({
       </div>
     );
   }
-  const cap = [media.caption, media.credit].filter(Boolean).join(" · ");
+  const hasCap = Boolean(media.caption || media.credit || (media.creditUrl && media.providerUrl));
   return (
     <figure className={`sl-media-box${className ? ` ${className}` : ""}`}>
       <div className="sl-media-frame">
         {skipMedia ? (
           <div className={`sl-img fit-${media.fit ?? "cover"}`} aria-hidden="true" />
         ) : (
-          <img
-            src={mediaUrl(media.assetId)}
+          <SlideMediaImg
+            media={media}
             alt={media.alt || ""}
             className={`sl-img fit-${media.fit ?? "cover"}`}
-            loading="lazy"
           />
         )}
       </div>
-      {cap ? <figcaption className="sl-media-cap">{cap}</figcaption> : null}
+      {hasCap ? (
+        <figcaption className="sl-media-cap">
+          {media.caption ? <span>{media.caption}</span> : null}
+          {media.caption && (media.credit || (media.creditUrl && media.providerUrl)) ? " · " : null}
+          {media.credit || (media.creditUrl && media.providerUrl) ? (
+            <SlideCredit media={media} />
+          ) : null}
+        </figcaption>
+      ) : null}
     </figure>
   );
 }
@@ -339,9 +438,14 @@ export function SlidePreview({
       {coverBg && coverMedia?.assetId ? (
         <div className="sl-cover-bg" aria-hidden="true">
           {skipMedia ? null : (
-            <img src={mediaUrl(coverMedia.assetId)} alt="" className="sl-img fit-cover" />
+            <SlideMediaImg media={coverMedia} alt="" className="sl-img fit-cover" />
           )}
           <div className="sl-cover-scrim" />
+        </div>
+      ) : null}
+      {coverBg && coverMedia && !skipMedia && (coverMedia.credit || coverMedia.creditUrl) ? (
+        <div className="sl-cover-credit">
+          <SlideCredit media={coverMedia} />
         </div>
       ) : null}
       {coverSplit && coverMedia ? (

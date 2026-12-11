@@ -948,7 +948,6 @@ export function DeckViewPage() {
         assetId: asset.id,
         alt: prevMedia?.alt || slide.t || "Slide image",
         caption: prevMedia?.caption,
-        credit: prevMedia?.credit,
         position: prevMedia?.position ?? "right",
         fit: prevMedia?.fit ?? "cover",
       };
@@ -1024,13 +1023,15 @@ export function DeckViewPage() {
     const key = `${photo.provider}:${photo.id}`;
     setImportingStockKey(key);
     try {
-      const { asset, alt } = await apiImportStockAsset(deckId, {
+      const imported = await apiImportStockAsset(deckId, {
         provider: photo.provider,
         photoId: photo.id,
         fetchUrl: photo.fetchUrl,
+        downloadLocation: photo.downloadLocation,
         alt: photo.alt,
         credit: photo.credit,
       });
+      const { asset, alt } = imported;
       setDeckAssets((prev) => [...prev, asset]);
       const credit = asset.credit ?? photo.credit;
       setImgNote(
@@ -1045,6 +1046,9 @@ export function DeckViewPage() {
         alt: alt || photo.alt || slide.t || "Slide photo",
         caption: prevMedia?.caption,
         credit,
+        hotlinkUrl: imported.hotlinkUrl ?? photo.fetchUrl,
+        creditUrl: imported.creditUrl ?? photo.photographerUrl,
+        providerUrl: imported.providerUrl ?? photo.providerUrl,
         position: prevMedia?.position ?? "right",
         fit: prevMedia?.fit ?? "cover",
       };
@@ -2383,24 +2387,44 @@ export function DeckViewPage() {
                             {stockResults.map((photo) => {
                               const key = `${photo.provider}:${photo.id}`;
                               const busy = importingStockKey === key;
+                              const providerLabel =
+                                photo.provider === "unsplash" ? "Unsplash" : "Pexels";
                               return (
-                                <button
-                                  key={key}
-                                  type="button"
-                                  className="ed-stock-item"
-                                  disabled={importingStockKey !== null}
-                                  title={photo.credit}
-                                  aria-label={photo.alt || photo.credit}
-                                  onClick={() => void handleStockPick(photo)}
-                                >
-                                  <img src={photo.thumbUrl} alt={photo.alt} loading="lazy" />
-                                  <span className="ed-stock-badge">{photo.credit}</span>
-                                  {busy ? (
-                                    <span className="ed-stock-spin">
-                                      <Icon name="loader-circle" size="sm" className="spin" />
-                                    </span>
-                                  ) : null}
-                                </button>
+                                <div key={key} className="ed-stock-item">
+                                  <button
+                                    type="button"
+                                    className="ed-stock-pick"
+                                    disabled={importingStockKey !== null}
+                                    title={photo.credit}
+                                    aria-label={photo.alt || photo.credit}
+                                    onClick={() => void handleStockPick(photo)}
+                                  >
+                                    <img src={photo.thumbUrl} alt={photo.alt} loading="lazy" />
+                                    {busy ? (
+                                      <span className="ed-stock-spin">
+                                        <Icon name="loader-circle" size="sm" className="spin" />
+                                      </span>
+                                    ) : null}
+                                  </button>
+                                  <div className="ed-stock-badge">
+                                    Photo by{" "}
+                                    <a
+                                      href={photo.photographerUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      {photo.photographer}
+                                    </a>{" "}
+                                    on{" "}
+                                    <a
+                                      href={photo.providerUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      {providerLabel}
+                                    </a>
+                                  </div>
+                                </div>
                               );
                             })}
                           </div>
@@ -2454,19 +2478,29 @@ export function DeckViewPage() {
                                   cursor: "pointer",
                                 }}
                                 aria-label={a.id}
-                                onClick={() =>
+                                onClick={() => {
+                                  const existingRef = slides.find(
+                                    (s) => "media" in s && s.media?.assetId === a.id,
+                                  );
+                                  const existingMedia =
+                                    existingRef && "media" in existingRef
+                                      ? existingRef.media
+                                      : undefined;
                                   updateSlide({
                                     ...slide,
                                     media: {
                                       assetId: a.id,
                                       alt: slide.media?.alt || slide.t || "Slide image",
                                       caption: slide.media?.caption,
-                                      credit: a.credit ?? slide.media?.credit,
+                                      credit: a.credit ?? undefined,
+                                      hotlinkUrl: existingMedia?.hotlinkUrl,
+                                      creditUrl: existingMedia?.creditUrl,
+                                      providerUrl: existingMedia?.providerUrl,
                                       position: slide.media?.position ?? "right",
                                       fit: slide.media?.fit ?? "cover",
                                     },
-                                  })
-                                }
+                                  });
+                                }}
                               >
                                 <img src={mediaUrl(a.id)} alt="" />
                               </button>

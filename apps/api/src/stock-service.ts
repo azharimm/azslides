@@ -17,6 +17,9 @@ export interface StockPhotoResult {
   alt: string;
   credit: string;
   photographer: string;
+  photographerUrl: string;
+  providerUrl: string;
+  downloadLocation?: string;
   width: number;
   height: number;
 }
@@ -75,6 +78,79 @@ export function formatStockCredit(photographer: string, provider: StockProvider)
   const name = cleanText(photographer, 120) || "Photographer";
   const label = provider === "unsplash" ? "Unsplash" : "Pexels";
   return `${name} · ${label}`.slice(0, 160);
+}
+
+export const UNSPLASH_UTM_PARAMS = {
+  utm_source: "AzSlides",
+  utm_medium: "referral",
+} as const;
+
+export function buildUnsplashReferralUrl(rawUrl?: string | null, username?: string | null): string {
+  const base = "https://unsplash.com/";
+  let target: URL | null = null;
+  if (rawUrl) {
+    try {
+      const candidate = new URL(rawUrl);
+      const host = candidate.hostname.toLowerCase();
+      if (
+        candidate.protocol === "https:" &&
+        !candidate.username &&
+        !candidate.password &&
+        !candidate.port &&
+        (host === "unsplash.com" || host === "www.unsplash.com")
+      ) {
+        target = candidate;
+      }
+    } catch {
+      target = null;
+    }
+  }
+  if (!target && username && /^[a-zA-Z0-9_-]{1,80}$/.test(username.trim())) {
+    target = new URL(`/@${username.trim()}`, base);
+  }
+  if (!target) {
+    target = new URL(base);
+  }
+  target.searchParams.set("utm_source", UNSPLASH_UTM_PARAMS.utm_source);
+  target.searchParams.set("utm_medium", UNSPLASH_UTM_PARAMS.utm_medium);
+  return target.toString();
+}
+
+export function buildPexelsReferralUrl(rawUrl?: string | null): string {
+  const fallback = "https://www.pexels.com/";
+  if (!rawUrl) return fallback;
+  try {
+    const candidate = new URL(rawUrl);
+    const host = candidate.hostname.toLowerCase();
+    if (
+      candidate.protocol === "https:" &&
+      !candidate.username &&
+      !candidate.password &&
+      !candidate.port &&
+      (host === "pexels.com" || host === "www.pexels.com")
+    ) {
+      return candidate.toString();
+    }
+  } catch {
+    /* fallback below */
+  }
+  return fallback;
+}
+
+export function isAllowedUnsplashDownloadUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    return (
+      u.protocol === "https:" &&
+      !u.username &&
+      !u.password &&
+      !u.port &&
+      u.hostname.toLowerCase() === "api.unsplash.com" &&
+      u.pathname.startsWith("/photos/")
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function isAllowedStockCdnUrl(rawUrl: string, provider?: StockProvider): boolean {
@@ -145,7 +221,15 @@ interface UnsplashPhotoRaw {
   height?: number;
   alt_description?: string | null;
   description?: string | null;
-  user?: { name?: string | null } | null;
+  user?: {
+    name?: string | null;
+    username?: string | null;
+    links?: { html?: string | null } | null;
+  } | null;
+  links?: {
+    html?: string | null;
+    download_location?: string | null;
+  } | null;
   urls?: { small?: string; regular?: string; raw?: string } | null;
 }
 
@@ -159,6 +243,13 @@ function mapUnsplashPhoto(item: UnsplashPhotoRaw): StockPhotoResult | null {
   const thumbUrl = isAllowedStockCdnUrl(thumbRaw, "unsplash") ? thumbRaw : fetchUrl;
   const photographer = cleanText(item.user?.name, 100) || "Unsplash Creator";
   const alt = cleanText(item.alt_description ?? item.description, 220) || "Stock photo";
+  const photographerUrl = buildUnsplashReferralUrl(item.user?.links?.html, item.user?.username);
+  const providerUrl = buildUnsplashReferralUrl();
+  const rawDownloadLoc = item.links?.download_location?.trim();
+  const downloadLocation =
+    rawDownloadLoc && isAllowedUnsplashDownloadUrl(rawDownloadLoc)
+      ? rawDownloadLoc
+      : `https://api.unsplash.com/photos/${encodeURIComponent(id)}/download`;
   return {
     id,
     provider: "unsplash",
@@ -167,6 +258,9 @@ function mapUnsplashPhoto(item: UnsplashPhotoRaw): StockPhotoResult | null {
     alt,
     credit: formatStockCredit(photographer, "unsplash"),
     photographer,
+    photographerUrl,
+    providerUrl,
+    downloadLocation,
     width: Number(item.width) || 1280,
     height: Number(item.height) || 720,
   };
@@ -178,6 +272,7 @@ interface PexelsPhotoRaw {
   height?: number;
   alt?: string | null;
   photographer?: string | null;
+  photographer_url?: string | null;
   src?: { medium?: string; large?: string; large2x?: string; original?: string } | null;
 }
 
@@ -199,6 +294,8 @@ function mapPexelsPhoto(item: PexelsPhotoRaw): StockPhotoResult | null {
     alt,
     credit: formatStockCredit(photographer, "pexels"),
     photographer,
+    photographerUrl: buildPexelsReferralUrl(item.photographer_url),
+    providerUrl: buildPexelsReferralUrl(),
     width: Number(item.width) || 1280,
     height: Number(item.height) || 720,
   };
@@ -440,6 +537,38 @@ export async function lookupStockPhoto(
     return null;
   }
   return null;
+}
+
+export async function triggerStockDownload(
+  cfg: StockConfig | undefined,
+  photo: { provider: StockProvider; id: string; downloadLocation?: string },
+  opts: { fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<boolean> {
+  if (photo.provider !== "unsplash" || !cfg?.unsplashAccessKey) return false;
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(photo.id)) return false;
+  const endpoint =
+    photo.downloadLocation && isAllowedUnsplashDownloadUrl(photo.downloadLocation)
+      ? photo.downloadLocation
+      : `https://api.unsplash.com/photos/${encodeURIComponent(photo.id)}/download`;
+  const fetchFn = opts.fetchFn ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 4_000;
+  try {
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Client-ID ${cfg.unsplashAccessKey}`,
+          "Accept-Version": "v1",
+        },
+      },
+      timeoutMs,
+      fetchFn,
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function downloadStockImage(

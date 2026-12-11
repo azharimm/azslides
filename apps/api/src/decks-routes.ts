@@ -41,12 +41,16 @@ import {
 } from "./job-service.ts";
 import { checkRateLimit } from "./rate-limit.ts";
 import {
+  buildPexelsReferralUrl,
+  buildUnsplashReferralUrl,
   downloadStockImage,
   hasStockConfig,
   isAllowedStockCdnUrl,
+  isAllowedUnsplashDownloadUrl,
   lookupStockPhoto,
   sanitizeStockQuery,
   searchStockPhotos,
+  triggerStockDownload,
 } from "./stock-service.ts";
 import type { ApiEnv, ApiVariables, SessionRecord, UserRecord } from "./types.ts";
 
@@ -993,7 +997,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
 
     const res = await searchStockPhotos(deps.stockConfig, q, {
       provider: providerRaw,
-      perPage: 9,
+      perPage: 8,
       fetchFn: deps.stockFetchFn,
       kv: deps.kv,
     });
@@ -1011,6 +1015,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     provider: z.enum(["unsplash", "pexels"]),
     photoId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
     fetchUrl: z.string().url().max(500).optional(),
+    downloadLocation: z.string().url().max(500).optional(),
     alt: z.string().max(240).optional(),
     credit: z.string().max(160).optional(),
   });
@@ -1031,7 +1036,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     const body = await c.req.json().catch(() => null);
     const parsed = stockImportSchema.safeParse(body);
     if (!parsed.success) return c.json({ code: "invalid_input" }, 400);
-    const { provider, photoId, fetchUrl, alt, credit } = parsed.data;
+    const { provider, photoId, fetchUrl, downloadLocation, alt, credit } = parsed.data;
     for (const txt of [alt ?? "", credit ?? ""]) {
       if (/<\s*script/i.test(txt) || /javascript\s*:/i.test(txt)) {
         return c.json({ code: "invalid_input" }, 400);
@@ -1091,10 +1096,31 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       throw err;
     }
 
+    const safeDownloadLoc =
+      resolved?.downloadLocation ??
+      (downloadLocation && isAllowedUnsplashDownloadUrl(downloadLocation)
+        ? downloadLocation
+        : undefined);
+    await triggerStockDownload(
+      deps.stockConfig,
+      { provider, id: photoId, downloadLocation: safeDownloadLoc },
+      { fetchFn: deps.stockFetchFn },
+    );
+
+    const creditUrl =
+      resolved?.photographerUrl ??
+      (provider === "unsplash" ? buildUnsplashReferralUrl() : buildPexelsReferralUrl());
+    const providerUrl =
+      resolved?.providerUrl ??
+      (provider === "unsplash" ? buildUnsplashReferralUrl() : buildPexelsReferralUrl());
+
     return c.json(
       {
         asset: publicAsset(record),
         alt: (resolved?.alt ?? alt ?? "").trim().slice(0, 240) || undefined,
+        hotlinkUrl: targetUrl,
+        creditUrl,
+        providerUrl,
         quota: await quotaOf(store, assetMeta, user.id),
       },
       201,
