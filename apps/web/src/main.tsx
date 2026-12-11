@@ -16,6 +16,7 @@ import { Wordmark } from "./components/Logo.tsx";
 import { LangSwitch, ThemeToggle } from "./components/ThemeToggle.tsx";
 import { AuthPage } from "./pages/Auth.tsx";
 import { LandingPage } from "./pages/Landing.tsx";
+import { NotFoundPage } from "./pages/NotFound.tsx";
 import { OnboardingPage } from "./pages/Onboarding.tsx";
 import { SettingsPage } from "./pages/Settings.tsx";
 import { TemplatesPage } from "./pages/Templates.tsx";
@@ -50,19 +51,18 @@ function MiniChrome({ langSwitch = false }: { langSwitch?: boolean }) {
 
 function ShellSwitch() {
   const pathname = useLocation({ select: (l) => l.pathname });
+  const clean = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   // Editor and presenter are chromeless stages (design): no nav, no footer.
-  if (pathname.startsWith("/deck/") || pathname.startsWith("/present")) return <Outlet />;
+  if (/^\/deck\/[^/]+$/.test(clean) || clean === "/present" || /^\/present\/[^/]+$/.test(clean)) {
+    return <Outlet />;
+  }
   // Templates is a standalone showcase with its own brand header (design templates.html).
-  if (pathname.startsWith("/templates")) return <Outlet />;
+  if (clean === "/templates") return <Outlet />;
   // Auth and onboarding use the design mini header (brand + lang switch + theme only).
-  if (pathname.startsWith("/auth")) return <MiniChrome langSwitch />;
-  if (pathname.startsWith("/onboarding")) return <MiniChrome />;
+  if (clean === "/auth") return <MiniChrome langSwitch />;
+  if (clean === "/onboarding") return <MiniChrome />;
   // Signed-in app pages live in the sidebar shell (design shell.js).
-  if (
-    pathname.startsWith("/dashboard") ||
-    pathname.startsWith("/new") ||
-    pathname.startsWith("/settings")
-  ) {
+  if (clean === "/dashboard" || clean === "/new" || clean === "/settings") {
     return (
       <AppShell>
         <Outlet />
@@ -82,6 +82,7 @@ const rootRoute = createRootRoute({
       <ShellSwitch />
     </SessionProvider>
   ),
+  notFoundComponent: NotFoundPage,
 });
 
 const indexRoute = createRoute({
@@ -154,7 +155,10 @@ const routeTree = rootRoute.addChildren([
   previewRoute,
 ]);
 
-const router = createRouter({ routeTree });
+const router = createRouter({
+  routeTree,
+  defaultNotFoundComponent: NotFoundPage,
+});
 
 declare module "@tanstack/react-router" {
   interface Register {

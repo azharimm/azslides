@@ -9,6 +9,13 @@ import { LangSwitch, ThemeToggle } from "./ThemeToggle.tsx";
 
 export { Wordmark as Logo };
 
+export function scrollToLandingSection(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+}
+
 /** Marketing chrome (design .nav): glass top nav for landing/templates/auth/
  * onboarding/preview. Signed-in app pages use AppShell instead (P1). */
 export function MarketingChrome({ children }: { children: ReactNode }) {
@@ -30,26 +37,65 @@ export function MarketingChrome({ children }: { children: ReactNode }) {
     await navigate({ to: "/" });
   };
 
+  const goSection = (id: string) => async () => {
+    if (pathname !== "/") {
+      await navigate({ to: "/" });
+      requestAnimationFrame(() => scrollToLandingSection(id));
+      return;
+    }
+    if (window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    scrollToLandingSection(id);
+  };
+
+  const goTop = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || pathname !== "/")
+      return;
+    e.preventDefault();
+    if (window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className={`nav${scrolled ? " scrolled" : ""}`}>
         <div className="nav-in">
-          <Link className="brand" to="/" aria-label="AzSlides">
+          <Link className="brand" to="/" aria-label="AzSlides" onClick={goTop}>
             <Wordmark />
           </Link>
           <nav className="nav-links" aria-label="AzSlides">
-            <a className="navlink hide-sm" href="/#how">
+            <button
+              type="button"
+              className="navlink hide-sm"
+              onClick={() => void goSection("how")()}
+            >
               {t(lang, "nav.how")}
-            </a>
-            <a className="navlink hide-sm" href="/#examples">
+            </button>
+            <button
+              type="button"
+              className="navlink hide-sm"
+              onClick={() => void goSection("examples")()}
+            >
               {t(lang, "nav.examples")}
-            </a>
-            <a className="navlink hide-sm" href="/#costs">
+            </button>
+            <button
+              type="button"
+              className="navlink hide-sm"
+              onClick={() => void goSection("costs")()}
+            >
               {t(lang, "nav.costs")}
-            </a>
-            <a className="navlink hide-sm" href="/#privacy">
+            </button>
+            <button
+              type="button"
+              className="navlink hide-sm"
+              onClick={() => void goSection("privacy")()}
+            >
               {t(lang, "nav.privacy")}
-            </a>
+            </button>
             <LangSwitch />
             <ThemeToggle />
             {user ? (
@@ -89,8 +135,12 @@ export function MarketingChrome({ children }: { children: ReactNode }) {
               {bi(lang, "Open source. PPTX you own.", "Open source. PPTX milikmu.")}
             </span>
             <span className="foot-l">
-              <a href="/#privacy">{t(lang, "nav.privacy")}</a>
-              <a href="/#selfhost">{bi(lang, "Self-host", "Self-host")}</a>
+              <button type="button" onClick={() => void goSection("privacy")()}>
+                {t(lang, "nav.privacy")}
+              </button>
+              <button type="button" onClick={() => void goSection("selfhost")()}>
+                {bi(lang, "Self-host", "Self-host")}
+              </button>
             </span>
           </div>
         </footer>

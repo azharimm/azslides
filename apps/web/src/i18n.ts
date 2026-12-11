@@ -434,6 +434,18 @@ const en = {
   "common.retry": "Try again",
   "common.close": "Close",
 
+  "notFound.badge": "404 · Not found",
+  "notFound.titleLead": "This page isn't in the",
+  "notFound.titleEm": "deck",
+  "notFound.body":
+    "The link may be mistyped, moved, or no longer available. Head back home or open your decks.",
+  "notFound.backHome": "Back to home",
+  "notFound.backDecks": "Open my decks",
+  "notFound.seeExamples": "See example decks",
+  "notFound.slideKicker": "SLIDE 404 · MISSING",
+  "notFound.slideTitle": "Nothing on this slide",
+  "notFound.slideSub": "Requested address is not part of this presentation.",
+
   "provider.title": "LLM provider",
   "provider.saved": "Saved",
   "provider.notSet": "Not set",
@@ -1291,6 +1303,18 @@ const id: Record<StringKey, string> = {
   "common.save": "Simpan",
   "common.retry": "Coba lagi",
   "common.close": "Tutup",
+
+  "notFound.badge": "404 · Tidak ditemukan",
+  "notFound.titleLead": "Halaman ini tidak ada di",
+  "notFound.titleEm": "deck",
+  "notFound.body":
+    "Tautan mungkin salah ketik, sudah dipindah, atau tidak lagi tersedia. Kembali ke beranda atau buka daftar deck kamu.",
+  "notFound.backHome": "Kembali ke beranda",
+  "notFound.backDecks": "Buka daftar deck",
+  "notFound.seeExamples": "Lihat contoh deck",
+  "notFound.slideKicker": "SLIDE 404 · TIDAK ADA",
+  "notFound.slideTitle": "Slide ini tidak ditemukan",
+  "notFound.slideSub": "Alamat yang diminta tidak ada di presentasi ini.",
 
   "provider.title": "Provider LLM",
   "provider.saved": "Tersimpan",

@@ -1,5 +1,6 @@
 import type { TemplateId } from "@azslides/shared";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { scrollToLandingSection } from "../components/Chrome.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { LogoMark } from "../components/Logo.tsx";
 import { SlidePreview } from "../components/SlidePreview.tsx";
@@ -129,10 +130,23 @@ function Hero({ lang }: { lang: "en" | "id" }) {
               <Icon name="sparkles" />
               {L("Create presentation", "Buat presentasi")}
             </a>
-            <a className="btn lg" href="#examples">
+            <button
+              type="button"
+              className="btn lg"
+              onClick={() => {
+                if (window.location.hash) {
+                  window.history.replaceState(
+                    null,
+                    "",
+                    window.location.pathname + window.location.search,
+                  );
+                }
+                scrollToLandingSection("examples");
+              }}
+            >
               <Icon name="presentation" />
               {L("See example decks", "Lihat contoh deck")}
-            </a>
+            </button>
           </div>
           <ul className="policy rv in" style={{ "--d": ".38s" } as CSSProperties}>
             <li>
