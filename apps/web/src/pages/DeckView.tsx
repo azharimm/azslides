@@ -10,7 +10,7 @@ import {
   type ThemeTokens,
 } from "@azslides/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AiKeyStatus,
   apiApplyRevision,
@@ -39,7 +39,11 @@ import { ExportModal } from "../components/ExportModal.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { LogoMark } from "../components/Logo.tsx";
 import { Modal } from "../components/Modal.tsx";
-import { SlidePreview } from "../components/SlidePreview.tsx";
+import {
+  DeckOverflowProbe,
+  type OverflowProbeDeck,
+  SlidePreview,
+} from "../components/SlidePreview.tsx";
 import { LangSwitch, ThemeToggle } from "../components/ThemeToggle.tsx";
 import { TEMPLATE_NAMES, TEMPLATE_ORDER } from "../examples.ts";
 import { type Lang, type StringKey, t } from "../i18n.ts";
@@ -526,6 +530,8 @@ export function DeckViewPage() {
   const [imgNote, setImgNote] = useState<string | null>(null);
   const [imgErr, setImgErr] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const [stageWidth, setStageWidth] = useState(720);
   const contentRef = useRef<DeckContent | null>(null);
   const dirtyRef = useRef(false);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -541,6 +547,49 @@ export function DeckViewPage() {
     document.body.classList.add("pg-editor");
     return () => document.body.classList.remove("pg-editor");
   }, []);
+
+  useEffect(() => {
+    if (!stageEl) return;
+    const update = () => {
+      const w = Math.round(stageEl.clientWidth);
+      if (w > 100) setStageWidth((prev) => (prev === w ? prev : w));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(stageEl);
+    return () => ro.disconnect();
+  }, [stageEl]);
+
+  const probeDeckId = serverDeck?.id ?? id;
+  const probeDecks = useMemo<OverflowProbeDeck[]>(() => {
+    if (!content) return [];
+    return [
+      {
+        id: probeDeckId,
+        slides: content.slides,
+        template: content.template,
+        themeTokens: content.themeTokens,
+      },
+    ];
+  }, [probeDeckId, content]);
+
+  const onProbeMeasure = useCallback(
+    (byDeck: Record<string, Record<number, boolean>>) => {
+      const next = byDeck[probeDeckId];
+      if (!next) return;
+      setOverflowMap((prev) => {
+        const keys = Object.keys(next);
+        if (
+          keys.length === Object.keys(prev).length &&
+          keys.every((k) => prev[Number(k)] === next[Number(k)])
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    },
+    [probeDeckId],
+  );
 
   const showToast = useCallback(
     (text: string, opts?: { err?: boolean; actionLabel?: string; onAction?: () => void }) => {
@@ -1491,9 +1540,6 @@ export function DeckViewPage() {
                     n={i + 1}
                     total={slides.length}
                     showOverflowLine={false}
-                    onOverflow={(over) =>
-                      setOverflowMap((m) => (m[i] === over ? m : { ...m, [i]: over }))
-                    }
                   />
                 </button>
                 {overflowMap[i] ? (
@@ -1571,7 +1617,7 @@ export function DeckViewPage() {
           </div>
 
           <div className="canvas">
-            <div className="cv-in" id="cv">
+            <div className="cv-in" id="cv" ref={setStageEl}>
               {slide ? (
                 <SlidePreview
                   frame
@@ -3021,6 +3067,8 @@ export function DeckViewPage() {
           <p className="small muted">{t(lang, "dashboard.deleteBody")}</p>
         </Modal>
       ) : null}
+
+      <DeckOverflowProbe decks={probeDecks} width={stageWidth} onMeasure={onProbeMeasure} />
     </div>
   );
 }

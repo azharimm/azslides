@@ -1420,4 +1420,60 @@ describe("editor + AI revise (Phase 5)", () => {
     expect(fbReady.content.slides[3].ly).toBe("callout");
     expect(fbReady.content.slides[3].highlight).toBe("Electric bus depot");
   });
+
+  test("warningSlides avoids false positives on normal bullets and flags dense 5-row tables with caption", async () => {
+    const h = makeHarness();
+    const { cookie, deckId, content } = await makeReadyDeck(
+      h,
+      "warn-heuristic@example.com",
+      "warn-h",
+    );
+    const patched = await h.app.request(`/decks/${deckId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        content: {
+          ...content,
+          slides: [
+            content.slides[0],
+            {
+              ly: "bullets",
+              t: "Bring Your Own Data",
+              p: "No pre-formatting required — upload what you already have.",
+              items: [
+                "Documents: PDF, Word (DOC/DOCX), PPT/PPTX, TXT",
+                "Spreadsheets and tabular files: CSV, XLSX",
+                "Images: JPG, PNG",
+                "Web articles: visible text from public news and blog pages (not behind paywalls)",
+                "YouTube: transcript text extracted from public videos",
+                "History: reuse research or data you uploaded before",
+              ],
+            },
+            {
+              ly: "table",
+              t: "Comparing the Three Plans",
+              headers: ["Feature", "Starter", "Plus", "Pro"],
+              rows: [
+                ["Price per month", "Free", "$14.99", "$39.99"],
+                ["AI messages per month", "50", "2,000", "10,000"],
+                ["Knowledge base documents", "1", "5", "20"],
+                ["Voice call minutes per month", "3 (demo)", "30", "150"],
+                ["WhatsApp Connect numbers", "—", "1", "3"],
+              ],
+              cap: "Custom logo and hidden watermark on Plus and Pro.",
+            },
+            {
+              ly: "quote",
+              t: "Core Takeaway",
+              quote: "Present clear data instead of fighting slide formatting.",
+            },
+            content.slides[content.slides.length - 1],
+          ],
+        },
+      }),
+    });
+    expect(patched.status).toBe(200);
+    const body = await patched.json();
+    expect(body.deck.warningSlides).toBe(1);
+  });
 });

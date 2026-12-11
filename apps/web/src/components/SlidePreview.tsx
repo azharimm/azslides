@@ -24,7 +24,15 @@ const ul = (items: string[]) => (
   </ul>
 );
 
-function MediaBox({ media, className }: { media?: SlideMedia; className?: string }) {
+function MediaBox({
+  media,
+  className,
+  skipMedia = false,
+}: {
+  media?: SlideMedia;
+  className?: string;
+  skipMedia?: boolean;
+}) {
   if (!media?.assetId) {
     return (
       <div
@@ -49,12 +57,16 @@ function MediaBox({ media, className }: { media?: SlideMedia; className?: string
   return (
     <figure className={`sl-media-box${className ? ` ${className}` : ""}`}>
       <div className="sl-media-frame">
-        <img
-          src={mediaUrl(media.assetId)}
-          alt={media.alt || ""}
-          className={`sl-img fit-${media.fit ?? "cover"}`}
-          loading="lazy"
-        />
+        {skipMedia ? (
+          <div className={`sl-img fit-${media.fit ?? "cover"}`} aria-hidden="true" />
+        ) : (
+          <img
+            src={mediaUrl(media.assetId)}
+            alt={media.alt || ""}
+            className={`sl-img fit-${media.fit ?? "cover"}`}
+            loading="lazy"
+          />
+        )}
       </div>
       {cap ? <figcaption className="sl-media-cap">{cap}</figcaption> : null}
     </figure>
@@ -94,6 +106,7 @@ export function SlidePreview({
   onOverflow,
   showOverflowBadge = false,
   showOverflowLine = true,
+  skipMedia = false,
   frame = false,
   className,
   style,
@@ -107,6 +120,8 @@ export function SlidePreview({
   showOverflowBadge?: boolean;
   /** Draw the red bottom overflow indicator line when overflowing. */
   showOverflowLine?: boolean;
+  /** Skip loading external media images (used by offscreen overflow probes). */
+  skipMedia?: boolean;
   /** Wrap in the design `.sframe` (shadowed card) used by marketing showcases. */
   frame?: boolean;
   className?: string;
@@ -118,7 +133,7 @@ export function SlidePreview({
   const [overflow, setOverflow] = useState(false);
   const s = slide;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the slide object changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when slide or theme changes
   useEffect(() => {
     let cancelled = false;
     const measure = () => {
@@ -137,7 +152,7 @@ export function SlidePreview({
       cancelAnimationFrame(t);
       ro?.disconnect();
     };
-  }, [s]);
+  }, [s, theme, themeTokens]);
 
   let body: React.ReactNode = null;
   if (s.ly === "cover" || s.ly === "end") {
@@ -285,14 +300,14 @@ export function SlidePreview({
           {s.p ? <p className="sl-p">{s.p}</p> : null}
           {ul(s.items ?? [])}
         </div>
-        <MediaBox media={s.media} />
+        <MediaBox media={s.media} skipMedia={skipMedia} />
       </div>
     );
   } else if (s.ly === "media") {
     body = (
       <div className="sl-media-layout">
         {s.sub ? <p className="sl-p">{s.sub}</p> : null}
-        <MediaBox media={s.media} className="sl-media-hero" />
+        <MediaBox media={s.media} className="sl-media-hero" skipMedia={skipMedia} />
       </div>
     );
   }
@@ -323,14 +338,16 @@ export function SlidePreview({
     <>
       {coverBg && coverMedia?.assetId ? (
         <div className="sl-cover-bg" aria-hidden="true">
-          <img src={mediaUrl(coverMedia.assetId)} alt="" className="sl-img fit-cover" />
+          {skipMedia ? null : (
+            <img src={mediaUrl(coverMedia.assetId)} alt="" className="sl-img fit-cover" />
+          )}
           <div className="sl-cover-scrim" />
         </div>
       ) : null}
       {coverSplit && coverMedia ? (
         <div className={`sl-in sl-cover-split${coverMedia.position === "left" ? " is-left" : ""}`}>
           <div className="sl-cover-txt">{headerAndBody}</div>
-          <MediaBox media={coverMedia} className="sl-cover-img" />
+          <MediaBox media={coverMedia} className="sl-cover-img" skipMedia={skipMedia} />
         </div>
       ) : (
         <div className="sl-in">{headerAndBody}</div>
@@ -397,6 +414,105 @@ export function SlidePreview({
       style={{ ...tokenVars, ...style }}
     >
       {content}
+    </div>
+  );
+}
+
+export interface OverflowProbeDeck {
+  id: string;
+  slides: PreviewSlide[];
+  template: DeckTemplateChoice;
+  themeTokens?: ThemeTokens | null;
+}
+
+/**
+ * Offscreen canonical-width slide renderer that measures real DOM overflow
+ * identically across Dashboard, NewDeck, and Editor thumbnails.
+ */
+export function DeckOverflowProbe({
+  decks,
+  width = 720,
+  onMeasure,
+}: {
+  decks: OverflowProbeDeck[];
+  width?: number;
+  onMeasure: (overflowsByDeck: Record<string, Record<number, boolean>>) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const onMeasureRef = useRef(onMeasure);
+  onMeasureRef.current = onMeasure;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever probe deck contents or width change
+  useEffect(() => {
+    if (decks.length === 0) return;
+    let cancelled = false;
+    let innerRaf = 0;
+    const measure = () => {
+      const root = rootRef.current;
+      if (!root || cancelled) return;
+      const next: Record<string, Record<number, boolean>> = {};
+      for (const d of decks) {
+        next[d.id] = {};
+      }
+      const nodes = root.querySelectorAll<HTMLElement>("[data-probe-deck]");
+      for (const node of nodes) {
+        const deckId = node.dataset.probeDeck;
+        const idxStr = node.dataset.probeSlide;
+        if (!deckId || idxStr === undefined) continue;
+        const idx = Number(idxStr);
+        const body = node.querySelector<HTMLElement>(".sl-body");
+        if (!body) continue;
+        next[deckId] ??= {};
+        next[deckId][idx] = body.scrollHeight > body.clientHeight + 2;
+      }
+      onMeasureRef.current(next);
+    };
+    const raf = requestAnimationFrame(measure);
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) innerRaf = requestAnimationFrame(measure);
+      });
+    }
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (innerRaf) cancelAnimationFrame(innerRaf);
+    };
+  }, [decks, width]);
+
+  if (decks.length === 0) return null;
+
+  return (
+    <div
+      ref={rootRef}
+      aria-hidden="true"
+      style={{
+        position: "fixed",
+        left: -10000,
+        top: 0,
+        width,
+        visibility: "hidden",
+        pointerEvents: "none",
+        zIndex: -1,
+        contain: "layout style",
+      }}
+    >
+      {decks.map((d) =>
+        d.slides.map((s, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: probe tracks positional slide indices
+          <div key={`${d.id}::${i}`} data-probe-deck={d.id} data-probe-slide={i}>
+            <SlidePreview
+              slide={s}
+              theme={d.template}
+              themeTokens={d.themeTokens}
+              n={i + 1}
+              total={d.slides.length}
+              skipMedia
+              showOverflowLine={false}
+            />
+          </div>
+        )),
+      )}
     </div>
   );
 }

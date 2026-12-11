@@ -93,10 +93,11 @@ function longSlideCount(deck: DeckRecord): number {
   let n = 0;
   for (const s of deck.content.slides) {
     let tooLong = false;
-    if (s.ly === "bullets") tooLong = s.items.length > 6 || s.items.join("").length > 280;
+    if (s.ly === "bullets")
+      tooLong = s.items.length > 6 || (s.p?.length ?? 0) + s.items.join("").length > 420;
     else if (s.ly === "code") tooLong = s.code.split("\n").length > 18;
     else if (s.ly === "two")
-      tooLong = s.cols.reduce((a, c) => a + c.h.length + c.items.join("").length, 0) > 320;
+      tooLong = s.cols.reduce((a, c) => a + c.h.length + c.items.join("").length, 0) > 360;
     else if (s.ly === "quote") tooLong = s.quote.length > 280;
     else if (s.ly === "cover" || s.ly === "end") tooLong = (s.sub?.length ?? 0) > 200;
     else if (s.ly === "diagram") tooLong = s.nodes.some((x) => x.length > 28);
@@ -114,12 +115,15 @@ function longSlideCount(deck: DeckRecord): number {
       tooLong =
         s.headers.length > 4 ||
         s.rows.length > 5 ||
-        s.rows.some((r) => r.some((c) => c.length > 70));
+        s.rows.some((r) => r.some((c) => c.length > 70)) ||
+        (s.rows.length >= 5 &&
+          (Boolean(s.cap) || s.rows.some((r) => r.some((c) => c.length > 22))));
     else if (s.ly === "cards")
       tooLong =
         s.cards.length > 4 || s.cards.some((c) => c.title.length > 60 || c.body.length > 160);
     else if (s.ly === "callout") tooLong = s.highlight.length > 240 || (s.points?.length ?? 0) > 3;
-    else if (s.ly === "split") tooLong = s.items.length > 5 || s.items.join("").length > 220;
+    else if (s.ly === "split")
+      tooLong = s.items.length > 5 || (s.p?.length ?? 0) + s.items.join("").length > 280;
     else if (s.ly === "media") tooLong = (s.sub?.length ?? 0) > 200;
     if (tooLong) n++;
   }

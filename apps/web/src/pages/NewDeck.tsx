@@ -5,7 +5,7 @@ import {
   MIDDLE_LAYOUTS,
 } from "@azslides/shared";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AiKeyStatus,
   type AiUsage,
@@ -25,7 +25,12 @@ import {
 } from "../api.ts";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { Modal } from "../components/Modal.tsx";
-import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
+import {
+  DeckOverflowProbe,
+  type OverflowProbeDeck,
+  type PreviewSlide,
+  SlidePreview,
+} from "../components/SlidePreview.tsx";
 import {
   AUTH_EN_SLIDES,
   AUTH_ID_SLIDES,
@@ -354,6 +359,7 @@ export function NewDeckPage() {
   const [outlineRows, setOutlineRows] = useState<OutlineRow[]>([]);
   const [outlineMsg, setOutlineMsg] = useState<string | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [doneWarnCount, setDoneWarnCount] = useState(0);
   const createIdem = useRef(crypto.randomUUID());
   const slidesIdem = useRef(crypto.randomUUID());
   const saveTimer = useRef<number | undefined>(undefined);
@@ -368,6 +374,29 @@ export function NewDeckPage() {
   const outline = outlineRows.map((r) => r.item);
 
   const chars = countChars(input);
+
+  const doneProbeDecks = useMemo<OverflowProbeDeck[]>(() => {
+    if (view !== "done" || !deck?.content) return [];
+    return [
+      {
+        id: deck.id,
+        slides: deck.content.slides,
+        template: deck.content.template ?? deck.template,
+        themeTokens: deck.content.themeTokens,
+      },
+    ];
+  }, [view, deck]);
+
+  const onDoneProbeMeasure = useCallback(
+    (byDeck: Record<string, Record<number, boolean>>) => {
+      if (!deck) return;
+      const map = byDeck[deck.id];
+      if (!map) return;
+      const count = Object.values(map).filter(Boolean).length;
+      setDoneWarnCount((prev) => (prev === count ? prev : count));
+    },
+    [deck],
+  );
   const overLimit = chars > MAX_CHARS;
   const creditStatus = usage?.creditStatus ?? "available";
   const dailyPaused =
@@ -1592,10 +1621,10 @@ export function NewDeckPage() {
                     <div>{t(lang, "deck.nowUsed")}</div>
                   </div>
                 ) : null}
-                {deck.warningSlides > 0 ? (
+                {doneWarnCount > 0 ? (
                   <div className="note warn">
                     <Icon name="triangle-alert" />
-                    <div>{t(lang, "deck.doneWarn", { n: deck.warningSlides })}</div>
+                    <div>{t(lang, "deck.doneWarn", { n: doneWarnCount })}</div>
                   </div>
                 ) : null}
                 <div className="note info">
@@ -1706,6 +1735,8 @@ export function NewDeckPage() {
           }
         />
       ) : null}
+
+      <DeckOverflowProbe decks={doneProbeDecks} onMeasure={onDoneProbeMeasure} />
     </>
   );
 }

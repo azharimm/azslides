@@ -15,7 +15,12 @@ import {
 import { AppTopbar } from "../components/AppTopbar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Modal } from "../components/Modal.tsx";
-import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
+import {
+  DeckOverflowProbe,
+  type OverflowProbeDeck,
+  type PreviewSlide,
+  SlidePreview,
+} from "../components/SlidePreview.tsx";
 import { templateDisplayName } from "../examples.ts";
 import { type Lang, t } from "../i18n.ts";
 import { downloadDeckPptx } from "../pptx-download.ts";
@@ -92,6 +97,42 @@ export function DashboardPage() {
   const [renameValue, setRenameValue] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [measuredWarnings, setMeasuredWarnings] = useState<Record<string, number>>({});
+
+  const probeDecks = useMemo<OverflowProbeDeck[]>(() => {
+    if (!decks) return [];
+    const out: OverflowProbeDeck[] = [];
+    for (const d of decks) {
+      const failed = d.status === "draft_outline" && d.latestJob?.status === "failed";
+      const generating =
+        d.latestJob &&
+        ["queued", "outlining", "writing", "validating"].includes(d.latestJob.status);
+      if (!failed && !generating && d.status !== "draft_outline" && d.content) {
+        out.push({
+          id: d.id,
+          slides: d.content.slides,
+          template: d.content.template ?? d.template,
+          themeTokens: d.content.themeTokens,
+        });
+      }
+    }
+    return out;
+  }, [decks]);
+
+  const onProbeMeasure = useCallback((byDeck: Record<string, Record<number, boolean>>) => {
+    setMeasuredWarnings((prev) => {
+      let changed = false;
+      const next: Record<string, number> = { ...prev };
+      for (const [id, map] of Object.entries(byDeck)) {
+        const count = Object.values(map).filter(Boolean).length;
+        if (next[id] !== count) {
+          next[id] = count;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -430,6 +471,13 @@ export function DashboardPage() {
                   <DeckCard
                     key={deck.id}
                     deck={deck}
+                    warningCount={
+                      deck.id in measuredWarnings
+                        ? (measuredWarnings[deck.id] ?? 0)
+                        : deck.content
+                          ? 0
+                          : deck.warningSlides
+                    }
                     lang={lang}
                     index={i}
                     href={deckHref(deck)}
@@ -610,12 +658,15 @@ export function DashboardPage() {
           </ul>
         </Modal>
       ) : null}
+
+      <DeckOverflowProbe decks={probeDecks} onMeasure={onProbeMeasure} />
     </>
   );
 }
 
 function DeckCard({
   deck,
+  warningCount,
   lang,
   index,
   href,
@@ -628,6 +679,7 @@ function DeckCard({
   onDownload,
 }: {
   deck: DeckInfo;
+  warningCount: number;
   lang: Lang;
   index: number;
   href: string;
@@ -645,8 +697,8 @@ function DeckCard({
     ["queued", "outlining", "writing", "validating"].includes(deck.latestJob.status);
   const slideTotal = deck.content?.slides.length ?? deck.outline?.slides.length ?? deck.slideCount;
   const warnText =
-    !failed && !generating && deck.status !== "draft_outline" && deck.warningSlides > 0
-      ? t(lang, "dashboard.tooLong", { n: deck.warningSlides })
+    !failed && !generating && deck.status !== "draft_outline" && warningCount > 0
+      ? t(lang, "dashboard.tooLong", { n: warningCount })
       : null;
   return (
     <article
