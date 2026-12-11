@@ -37,6 +37,8 @@ import {
   GripVertical,
   HardDrive,
   Hourglass,
+  Image,
+  ImagePlus,
   Info,
   Keyboard,
   KeyRound,
@@ -63,6 +65,7 @@ import {
   Package,
   Palette,
   PanelLeft,
+  PanelRight,
   Pencil,
   Plus,
   Presentation,
@@ -89,6 +92,7 @@ import {
   TriangleAlert,
   Type,
   Undo2,
+  Upload,
   User,
   WandSparkles,
   Workflow,
@@ -191,6 +195,10 @@ const ICONS = {
   "git-commit-horizontal": GitCommitHorizontal,
   "table-2": Table2,
   megaphone: Megaphone,
+  image: Image,
+  "image-plus": ImagePlus,
+  "panel-right": PanelRight,
+  upload: Upload,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

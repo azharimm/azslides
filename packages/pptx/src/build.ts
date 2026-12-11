@@ -1,4 +1,9 @@
-import { contrastRatio, type DeckDocument, type SlideBlock } from "@azslides/shared";
+import {
+  contrastRatio,
+  type DeckDocument,
+  type SlideBlock,
+  type SlideMedia,
+} from "@azslides/shared";
 import PptxGenJS from "pptxgenjs";
 import { highlightCode } from "./highlight.ts";
 import { FONTS, type PptxTheme, resolvePptxTheme } from "./themes.ts";
@@ -16,6 +21,8 @@ export interface BuildOptions {
    * Without data, those themes fall back to their solid bg color.
    */
   bgData?: Partial<Record<"pitch" | "technical", string>>;
+  /** Slide media images as data URIs, keyed by assetId. */
+  mediaData?: Record<string, string>;
 }
 
 type Theme = PptxTheme;
@@ -86,13 +93,35 @@ function addDecorations(slide: PptxGenJS.Slide, theme: Theme) {
   }
 }
 
+function coverSplitBox(s: SlideBlock): {
+  textX: number;
+  textW: number;
+  imgX: number;
+  imgW: number;
+} | null {
+  if (s.ly !== "cover" || !s.media || s.media.position === "cover") return null;
+  const gap = 0.45;
+  const textW = (CONTENT_W - gap) * 0.55;
+  const imgW = (CONTENT_W - gap) * 0.45;
+  const isLeft = s.media.position === "left";
+  return {
+    textX: isLeft ? MX + imgW + gap : MX,
+    textW,
+    imgX: isLeft ? MX : MX + textW + gap,
+    imgW,
+  };
+}
+
 function addHeader(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme, n: number, total: number) {
   const isCover = s.ly === "cover" || s.ly === "end";
+  const splitCover = coverSplitBox(s);
+  const headX = splitCover ? splitCover.textX : MX;
+  const headW = splitCover ? splitCover.textW : CONTENT_W;
   if (s.kick) {
-    let kickX = MX;
+    let kickX = headX;
     if (theme.lessonBadge && !isCover) {
       slide.addShape("ellipse", {
-        x: MX,
+        x: headX,
         y: 0.4,
         w: 0.44,
         h: 0.44,
@@ -100,7 +129,7 @@ function addHeader(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme, n: numbe
         line: { type: "none" },
       });
       slide.addText(String(n), {
-        x: MX,
+        x: headX,
         y: 0.47,
         w: 0.44,
         h: 0.32,
@@ -110,7 +139,7 @@ function addHeader(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme, n: numbe
         bold: true,
         color: "FFFFFF",
       });
-      kickX = MX + 0.62;
+      kickX = headX + 0.62;
     }
     const kickText = theme.kickUppercase ? s.kick.toUpperCase() : s.kick;
     const kickRuns: PptxGenJS.TextProps[] = [];
@@ -127,7 +156,7 @@ function addHeader(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme, n: numbe
     slide.addText(kickRuns, {
       x: kickX,
       y: 0.45,
-      w: CONTENT_W - (kickX - MX),
+      w: headW - (kickX - headX),
       h: 0.35,
       fontFace: theme.kickMono ? FONTS.mono : FONTS.sans,
     });
@@ -135,29 +164,31 @@ function addHeader(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme, n: numbe
 
   const titleSize =
     s.ly === "cover"
-      ? theme.coverTitleSize
+      ? splitCover
+        ? Math.min(theme.coverTitleSize, 34)
+        : theme.coverTitleSize
       : s.ly === "end"
         ? theme.endTitleSize
         : s.ly === "quote"
           ? 20
           : theme.titleSize;
-  const titleY = isCover ? 2.5 : 0.95;
+  const titleY = isCover ? (splitCover ? 2.1 : 2.5) : 0.95;
   slide.addText(s.t, {
-    x: MX,
+    x: headX,
     y: titleY,
-    w: CONTENT_W,
+    w: headW,
     h: isCover ? 1.7 : 1.1,
     fontFace: FONTS.sans,
     fontSize: titleSize,
     bold: true,
     color: s.ly === "quote" ? theme.sub : theme.ink,
-    valign: isCover ? "top" : "top",
+    valign: "top",
   });
 
   if (theme.accentBar) {
     slide.addShape("rect", {
-      x: MX,
-      y: isCover ? 4.3 : 2.05,
+      x: headX,
+      y: isCover ? (splitCover ? 3.9 : 4.3) : 2.05,
       w: isCover ? 1.25 : 0.83,
       h: 0.08,
       fill: { color: theme.accent },
@@ -254,9 +285,87 @@ function bulletParas(items: string[], theme: Theme, fontSize: number): PptxGenJS
   }));
 }
 
-function addBody(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme) {
+function addMediaSlot(
+  slide: PptxGenJS.Slide,
+  theme: Theme,
+  media: SlideMedia | undefined,
+  mediaData: Record<string, string> | undefined,
+  box: { x: number; y: number; w: number; h: number },
+) {
+  const data = media?.assetId ? mediaData?.[media.assetId] : undefined;
+  const cap = [media?.caption, media?.credit].filter(Boolean).join(" · ");
+  const imgH = cap ? Math.max(1.2, box.h - 0.38) : box.h;
+  if (data) {
+    if (media?.fit === "contain") {
+      addPanelBox(slide, theme, box.x, box.y, box.w, imgH);
+    }
+    slide.addImage({
+      data,
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: imgH,
+      altText: media?.alt || undefined,
+      sizing: {
+        type: media?.fit === "contain" ? "contain" : "cover",
+        w: box.w,
+        h: imgH,
+      },
+    });
+  } else {
+    slide.addShape(theme.panelSquare ? "rect" : "roundRect", {
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: imgH,
+      fill: { color: theme.panelBg, transparency: theme.panelTransparency ?? 0 },
+      line: { color: theme.panelLine ?? theme.panelInk, width: 1.2, dashType: "dash" },
+    });
+  }
+  if (cap) {
+    slide.addText(cap, {
+      x: box.x,
+      y: box.y + imgH + 0.06,
+      w: box.w,
+      h: 0.3,
+      align: "center",
+      fontFace: FONTS.sans,
+      fontSize: 11.5,
+      color: theme.sub,
+    });
+  }
+}
+
+function addBody(
+  slide: PptxGenJS.Slide,
+  s: SlideBlock,
+  theme: Theme,
+  mediaData?: Record<string, string>,
+) {
   switch (s.ly) {
-    case "cover":
+    case "cover": {
+      const splitCover = coverSplitBox(s);
+      if (s.sub) {
+        slide.addText(s.sub, {
+          x: splitCover ? splitCover.textX : MX,
+          y: splitCover ? (theme.accentBar ? 4.15 : 3.95) : theme.accentBar ? 4.55 : 4.35,
+          w: splitCover ? splitCover.textW : CONTENT_W * 0.72,
+          h: 0.9,
+          fontFace: FONTS.sans,
+          fontSize: splitCover ? 18 : 20,
+          color: theme.sub,
+        });
+      }
+      if (splitCover && s.media) {
+        addMediaSlot(slide, theme, s.media, mediaData, {
+          x: splitCover.imgX,
+          y: 1.4,
+          w: splitCover.imgW,
+          h: 4.7,
+        });
+      }
+      break;
+    }
     case "end": {
       if (s.sub) {
         slide.addText(s.sub, {
@@ -733,6 +842,63 @@ function addBody(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme) {
       }
       break;
     }
+    case "split": {
+      const isLeft = s.media?.position === "left";
+      const colGap = 0.45;
+      const txtW = (CONTENT_W - colGap) * 0.52;
+      const imgW = (CONTENT_W - colGap) * 0.48;
+      const txtX = isLeft ? MX + imgW + colGap : MX;
+      const imgX = isLeft ? MX : MX + txtW + colGap;
+      let y = 2.2;
+      if (s.p) {
+        slide.addText(s.p, {
+          x: txtX,
+          y,
+          w: txtW,
+          h: 0.55,
+          fontFace: FONTS.sans,
+          fontSize: 15,
+          color: theme.sub,
+        });
+        y += 0.65;
+      }
+      slide.addText(bulletParas(s.items, theme, bulletFontSize(s.items.length + 1)), {
+        x: txtX,
+        y,
+        w: txtW,
+        h: H - y - 0.8,
+        valign: "top",
+      });
+      addMediaSlot(slide, theme, s.media, mediaData, {
+        x: imgX,
+        y: 2.2,
+        w: imgW,
+        h: 4.35,
+      });
+      break;
+    }
+    case "media": {
+      let y = 2.15;
+      if (s.sub) {
+        slide.addText(s.sub, {
+          x: MX,
+          y,
+          w: CONTENT_W * 0.88,
+          h: 0.48,
+          fontFace: FONTS.sans,
+          fontSize: 15.5,
+          color: theme.sub,
+        });
+        y += 0.58;
+      }
+      addMediaSlot(slide, theme, s.media, mediaData, {
+        x: MX,
+        y,
+        w: CONTENT_W,
+        h: H - y - 0.78,
+      });
+      break;
+    }
   }
 }
 
@@ -751,10 +917,28 @@ export function buildPptx(deck: DeckDocument, options: BuildOptions = {}): PptxG
   const bgData = theme.bgImage ? options.bgData?.[theme.bgImage] : undefined;
   deck.slides.forEach((s, i) => {
     const slide = pptx.addSlide();
-    slide.background = bgData ? { data: bgData } : { color: theme.bg };
+    const coverBgAsset =
+      s.ly === "cover" && s.media?.position === "cover"
+        ? options.mediaData?.[s.media.assetId]
+        : undefined;
+    slide.background = coverBgAsset
+      ? { data: coverBgAsset }
+      : bgData
+        ? { data: bgData }
+        : { color: theme.bg };
+    if (coverBgAsset) {
+      slide.addShape("rect", {
+        x: 0,
+        y: 0,
+        w: W,
+        h: H,
+        fill: { color: theme.bg, transparency: 24 },
+        line: { type: "none" },
+      });
+    }
     addDecorations(slide, theme);
     addHeader(slide, s, theme, i + 1, deck.slides.length);
-    addBody(slide, s, theme);
+    addBody(slide, s, theme, options.mediaData);
     if (s.notes) slide.addNotes(s.notes);
   });
   return pptx;

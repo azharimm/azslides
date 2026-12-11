@@ -1,4 +1,5 @@
 import { D1AiStore } from "./ai-store.ts";
+import { D1AssetMetaStore, getAssetBlobStore } from "./assets-store.ts";
 import { createApp } from "./auth.ts";
 import { D1DeckStore } from "./decks-store.ts";
 import { sponsorCredsFromEnv } from "./job-service.ts";
@@ -21,6 +22,11 @@ const app = createApp({
         store: new D1Store(sqlite),
         aiStore: new D1AiStore(sqlite),
         deckStore: new D1DeckStore(sqlite),
+        assetMetaStore: new D1AssetMetaStore(sqlite),
+        assetBlobStore: getAssetBlobStore({
+          SQLITE_PATH: sqlitePath,
+          UPLOADS_DIR: process.env.UPLOADS_DIR,
+        }),
         kv: new SqliteKv(sqlite.db),
       }
     : {}),
@@ -49,6 +55,7 @@ const envFromProcess = (): ApiEnv => ({
   ALLOW_DEV_LOGIN: process.env.ALLOW_DEV_LOGIN,
   KEY_ENCRYPTION_SECRET: process.env.KEY_ENCRYPTION_SECRET,
   DAILY_FREE_CAP_UNITS: process.env.DAILY_FREE_CAP_UNITS,
+  UPLOADS_DIR: process.env.UPLOADS_DIR,
   ENV: process.env.ENV,
 });
 

@@ -30,7 +30,8 @@ function isApiPath(pathname: string, method: string): boolean {
     pathname.startsWith("/ai-key") ||
     pathname.startsWith("/ai/") ||
     pathname.startsWith("/decks") ||
-    pathname.startsWith("/jobs")
+    pathname.startsWith("/jobs") ||
+    pathname.startsWith("/media/")
   ) {
     return true;
   }

@@ -3,10 +3,12 @@ import {
   isCoreTemplate,
   resolveThemePalette,
   type SlideBlock,
+  type SlideMedia,
   type ThemeTokens,
   tokenizeCode,
 } from "@azslides/shared";
 import { useEffect, useRef, useState } from "react";
+import { mediaUrl } from "../api.ts";
 
 export type PreviewSlide = SlideBlock & {
   /** Sample slide flagged as intentionally too dense (design deck data). */
@@ -21,6 +23,43 @@ const ul = (items: string[]) => (
     ))}
   </ul>
 );
+
+function MediaBox({ media, className }: { media?: SlideMedia; className?: string }) {
+  if (!media?.assetId) {
+    return (
+      <div
+        className={`sl-media-box is-empty${className ? ` ${className}` : ""}`}
+        aria-hidden="true"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          aria-hidden="true"
+        >
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <circle cx="8.5" cy="9.5" r="1.5" />
+          <path d="M21 16l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 19" />
+        </svg>
+      </div>
+    );
+  }
+  const cap = [media.caption, media.credit].filter(Boolean).join(" · ");
+  return (
+    <figure className={`sl-media-box${className ? ` ${className}` : ""}`}>
+      <div className="sl-media-frame">
+        <img
+          src={mediaUrl(media.assetId)}
+          alt={media.alt || ""}
+          className={`sl-img fit-${media.fit ?? "cover"}`}
+          loading="lazy"
+        />
+      </div>
+      {cap ? <figcaption className="sl-media-cap">{cap}</figcaption> : null}
+    </figure>
+  );
+}
 
 function CodeBlock({ code }: { code: string }) {
   return (
@@ -239,25 +278,63 @@ export function SlidePreview({
         {s.points && s.points.length > 0 ? ul(s.points) : null}
       </div>
     );
+  } else if (s.ly === "split") {
+    body = (
+      <div className={`sl-split${s.media?.position === "left" ? " is-left" : ""}`}>
+        <div className="sl-split-txt">
+          {s.p ? <p className="sl-p">{s.p}</p> : null}
+          {ul(s.items ?? [])}
+        </div>
+        <MediaBox media={s.media} />
+      </div>
+    );
+  } else if (s.ly === "media") {
+    body = (
+      <div className="sl-media-layout">
+        {s.sub ? <p className="sl-p">{s.sub}</p> : null}
+        <MediaBox media={s.media} className="sl-media-hero" />
+      </div>
+    );
   }
+
+  const coverMedia = s.ly === "cover" ? s.media : undefined;
+  const coverBg = coverMedia?.position === "cover";
+  const coverSplit = Boolean(coverMedia && !coverBg);
+
+  const headerAndBody = (
+    <>
+      {s.kick ? (
+        <div className="sl-kick">
+          {theme === "lesson" && s.ly !== "cover" && s.ly !== "end" ? (
+            <span className="lnb">{n}</span>
+          ) : null}
+          {theme === "technical" ? <span style={{ color: "#a78bfa" }}>&gt; </span> : null}
+          {s.kick}
+        </div>
+      ) : null}
+      <h2 className="sl-t">{s.t}</h2>
+      <div className="sl-body" ref={bodyRef}>
+        {body}
+      </div>
+    </>
+  );
 
   const content = (
     <>
-      <div className="sl-in">
-        {s.kick ? (
-          <div className="sl-kick">
-            {theme === "lesson" && s.ly !== "cover" && s.ly !== "end" ? (
-              <span className="lnb">{n}</span>
-            ) : null}
-            {theme === "technical" ? <span style={{ color: "#a78bfa" }}>&gt; </span> : null}
-            {s.kick}
-          </div>
-        ) : null}
-        <h2 className="sl-t">{s.t}</h2>
-        <div className="sl-body" ref={bodyRef}>
-          {body}
+      {coverBg && coverMedia?.assetId ? (
+        <div className="sl-cover-bg" aria-hidden="true">
+          <img src={mediaUrl(coverMedia.assetId)} alt="" className="sl-img fit-cover" />
+          <div className="sl-cover-scrim" />
         </div>
-      </div>
+      ) : null}
+      {coverSplit && coverMedia ? (
+        <div className={`sl-in sl-cover-split${coverMedia.position === "left" ? " is-left" : ""}`}>
+          <div className="sl-cover-txt">{headerAndBody}</div>
+          <MediaBox media={coverMedia} className="sl-cover-img" />
+        </div>
+      ) : (
+        <div className="sl-in">{headerAndBody}</div>
+      )}
       {overflow && showOverflowLine && (showOverflowBadge || !!onOverflow) ? (
         <div className="sl-ovf" aria-hidden="true" />
       ) : null}

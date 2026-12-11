@@ -27,7 +27,8 @@ function isApiPath(url: URL, method: string): boolean {
     p.startsWith("/ai-key") ||
     p.startsWith("/ai/") ||
     p.startsWith("/decks") ||
-    p.startsWith("/jobs")
+    p.startsWith("/jobs") ||
+    p.startsWith("/media/")
   )
     return true;
   if (p === "/settings" && method !== "GET") return true; // PATCH /settings is API; GET is the SPA page

@@ -262,4 +262,101 @@ describe("pptx engine (spike)", () => {
       expect(bytes[1]).toBe(0x4b);
     }
   });
+
+  test("Phase V3: validates split/media/cover media schema and embeds images in PPTX", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const pngPath = path.join(import.meta.dir, "..", "src", "assets", "bg-pitch.png");
+    const pngBase64 = fs.readFileSync(pngPath).toString("base64");
+    const dataUri = `data:image/png;base64,${pngBase64}`;
+
+    const v3Deck: DeckDocument = {
+      title: "AzSlides V3 Media",
+      dlang: "en",
+      template: "minimal",
+      layoutMode: "auto",
+      slides: [
+        {
+          ly: "cover",
+          t: "Visual Storytelling",
+          sub: "Cover hero image",
+          media: {
+            assetId: "ast_cover_hero",
+            alt: "Hero visual",
+            position: "right",
+            fit: "cover",
+          },
+        },
+        {
+          ly: "split",
+          kick: "Split",
+          t: "Image beside bullets",
+          p: "Key highlights:",
+          items: ["Point one", "Point two", "Point three"],
+          media: {
+            assetId: "ast_split_01",
+            alt: "Architecture photo",
+            caption: "System overview",
+            position: "left",
+            fit: "contain",
+          },
+        },
+        {
+          ly: "media",
+          kick: "Showcase",
+          t: "Full-width visual",
+          sub: "High-resolution preview",
+          media: {
+            assetId: "ast_media_01",
+            alt: "Dashboard screenshot",
+            caption: "Live metrics dashboard",
+            fit: "cover",
+          },
+        },
+        {
+          ly: "split",
+          t: "Placeholder without uploaded image",
+          items: ["Works cleanly even before upload"],
+        },
+        { ly: "end", t: "Thank you" },
+      ],
+    };
+
+    expect(deckSchema.safeParse(v3Deck).success).toBe(true);
+
+    // Path-traversal or URL assetId must be rejected by schema.
+    const badAssetId = {
+      ...v3Deck,
+      slides: v3Deck.slides.map((s) =>
+        s.ly === "media" ? { ...s, media: { assetId: "https://evil.example/a.png", alt: "x" } } : s,
+      ),
+    };
+    expect(deckSchema.safeParse(badAssetId).success).toBe(false);
+
+    // XSS inside media alt/caption must be rejected.
+    const badMediaXss = {
+      ...v3Deck,
+      slides: v3Deck.slides.map((s) =>
+        s.ly === "media"
+          ? { ...s, media: { assetId: "ast_ok_1", alt: "<script>alert(1)</script>" } }
+          : s,
+      ),
+    };
+    expect(deckSchema.safeParse(badMediaXss).success).toBe(false);
+
+    const bytes = await deckToPptxBytes(v3Deck, {
+      mediaData: {
+        ast_cover_hero: dataUri,
+        ast_split_01: dataUri,
+        ast_media_01: dataUri,
+      },
+    });
+    expect(bytes.length).toBeGreaterThan(25_000);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    const raw = new TextDecoder().decode(bytes);
+    expect(raw).toContain("ppt/media/");
+    expect(raw).toContain("System overview");
+    expect(raw).toContain("Live metrics dashboard");
+  });
 });

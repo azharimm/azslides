@@ -36,6 +36,12 @@
       "id": "1076ef00f13f427388a1dca0ddcb2665"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "ASSETS_BUCKET",
+      "bucket_name": "azslides-assets"
+    }
+  ],
   "queues": {
     "producers": [{ "binding": "AI_JOBS", "queue": "azslides-ai-jobs" }],
     "consumers": [

@@ -89,6 +89,8 @@ const LAYOUT_ICON: Record<SlideLayout, IconName> = {
   table: "table-2",
   cards: "layout-grid",
   callout: "megaphone",
+  split: "panel-right",
+  media: "image",
   end: "flag",
 };
 

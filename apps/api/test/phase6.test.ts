@@ -2,6 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { DeckDocument } from "@azslides/shared";
 import { generateOutline } from "../src/ai-service.ts";
 import { InMemoryAiStore } from "../src/ai-store.ts";
+import {
+  buildAssetStorageKey,
+  D1AssetMetaStore,
+  InMemoryAssetBlobStore,
+  InMemoryAssetMetaStore,
+  LocalAssetBlobStore,
+} from "../src/assets-store.ts";
 import { createApp } from "../src/auth.ts";
 import { runCleanup } from "../src/cleanup.ts";
 import {
@@ -42,6 +49,8 @@ function makeHarness(opts: { selfHost?: boolean; fetchFn?: typeof fetch } = {}) 
   const kv = new InMemoryKv();
   const deckStore = new InMemoryDeckStore();
   const aiStore = new InMemoryAiStore();
+  const assetMeta = new InMemoryAssetMetaStore();
+  const assetBlob = new InMemoryAssetBlobStore();
   const store = new InMemoryStore();
   const sent: JobMessage[] = [];
   const queue = {
@@ -53,6 +62,8 @@ function makeHarness(opts: { selfHost?: boolean; fetchFn?: typeof fetch } = {}) 
     store,
     aiStore,
     deckStore,
+    assetMetaStore: assetMeta,
+    assetBlobStore: assetBlob,
     kv,
     encryptionSecret: "test-encryption-secret",
     allowDevLogin: true,
@@ -61,7 +72,7 @@ function makeHarness(opts: { selfHost?: boolean; fetchFn?: typeof fetch } = {}) 
     queue,
     selfHost: opts.selfHost ?? false,
   });
-  return { app, kv, deckStore, aiStore, store, sent };
+  return { app, kv, deckStore, aiStore, assetMeta, assetBlob, store, sent };
 }
 
 async function login(app: ReturnType<typeof makeHarness>["app"], email: string) {
@@ -178,6 +189,32 @@ describe("Phase 6 SQL stores against real SQLite (self-host path)", () => {
     expect(listed.map((d) => d.id)).toContain("deck_sql");
     const purged = await decks.purgeDeletedDecksBefore("2999-01-01T00:00:00.000Z");
     expect(purged).toBe(0); // not deleted, so nothing to purge
+
+    // Phase V3: deck_assets SQLite + LocalAssetBlobStore round-trip.
+    expect(applied).toContain("0006_deck_assets.sql");
+    const assetsMeta = new D1AssetMetaStore(db);
+    const localBlobs = new LocalAssetBlobStore("/tmp/azslides-test-uploads");
+    const key = buildAssetStorageKey(user.id, "deck_sql", "ast_sql1", "image/jpeg");
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    await localBlobs.put(key, jpg, "image/jpeg");
+    await assetsMeta.createAsset({
+      id: "ast_sql1",
+      userId: user.id,
+      deckId: "deck_sql",
+      mime: "image/jpeg",
+      bytes: jpg.byteLength,
+      source: "upload",
+      credit: null,
+      storageKey: key,
+      createdAt: "2026-12-11T00:00:00.000Z",
+    });
+    expect(await assetsMeta.countAssetsForDeck("deck_sql")).toBe(1);
+    expect(await assetsMeta.sumActiveBytesForUser(user.id, new Set(["deck_sql"]))).toBe(
+      jpg.byteLength,
+    );
+    expect((await localBlobs.get(key))?.data.byteLength).toBe(jpg.byteLength);
+    await localBlobs.delete(key);
+    expect(await localBlobs.get(key)).toBeNull();
   });
 });
 
@@ -259,15 +296,38 @@ describe("Phase 6 cron cleanup (retention)", () => {
       revokedAt: null,
     });
 
+    const assetOldKey = buildAssetStorageKey(user.id, "deck_deleted_old", "ast_old", "image/png");
+    await h.assetBlob.put(assetOldKey, new Uint8Array([1, 2, 3]), "image/png");
+    await h.assetMeta.createAsset({
+      id: "ast_old",
+      userId: user.id,
+      deckId: "deck_deleted_old",
+      mime: "image/png",
+      bytes: 3,
+      source: "upload",
+      credit: null,
+      storageKey: assetOldKey,
+      createdAt: "2026-12-08T00:00:00.000Z",
+    });
+
     const result = await runCleanup(
       undefined,
-      { userStore: h.store, deckStore: h.deckStore, aiStore: h.aiStore },
+      {
+        userStore: h.store,
+        deckStore: h.deckStore,
+        aiStore: h.aiStore,
+        assetMetaStore: h.assetMeta,
+        assetBlobStore: h.assetBlob,
+      },
       now,
     );
     expect(result.jobs).toBe(2); // failed_old + cancelled_old (done_old kept)
     expect(result.decks).toBe(1); // deck_deleted_old only
+    expect(result.assets).toBe(1);
     expect(result.sessions).toBe(1);
     expect(result.ops).toBe(1);
+    expect(await h.assetBlob.get(assetOldKey)).toBeNull();
+    expect(await h.assetMeta.getAsset("ast_old")).toBeNull();
     expect(await h.deckStore.getDeck("deck_deleted_old")).toBeNull();
     expect(await h.deckStore.getDeck("deck_deleted_recent")).not.toBeNull();
     expect(await h.deckStore.getDeck("deck_keep")).not.toBeNull();

@@ -215,6 +215,21 @@ export interface DeckQuota {
   maxBytes: number;
 }
 
+export interface DeckAsset {
+  id: string;
+  deckId: string;
+  mime: "image/jpeg" | "image/png" | "image/webp";
+  bytes: number;
+  source: "upload" | "unsplash" | "pexels";
+  credit: string | null;
+  url: string;
+  createdAt: string;
+}
+
+export function mediaUrl(assetId: string): string {
+  return `/media/${encodeURIComponent(assetId)}`;
+}
+
 export interface CreateDeckPayload {
   mode: "topic" | "notes";
   input: string;
@@ -286,6 +301,21 @@ export const apiUndoRevision = (deckId: string) =>
   aiFetch<{ deck: DeckInfo }>(`/decks/${deckId}/undo-revision`, { method: "POST" });
 export const apiRetryJob = (id: string) =>
   aiFetch<{ job: JobInfo }>(`/jobs/${id}/retry`, { method: "POST" });
+
+export const apiListDeckAssets = (deckId: string) =>
+  aiFetch<{ assets: DeckAsset[] }>(`/decks/${deckId}/assets`);
+
+export const apiUploadDeckAsset = (deckId: string, file: Blob, filename: string) => {
+  const form = new FormData();
+  form.append("file", file, filename);
+  return aiFetch<{ asset: DeckAsset; quota: DeckQuota }>(`/decks/${deckId}/assets`, {
+    method: "POST",
+    body: form,
+  });
+};
+
+export const apiDeleteDeckAsset = (deckId: string, assetId: string) =>
+  aiFetch<{ ok: boolean }>(`/decks/${deckId}/assets/${assetId}`, { method: "DELETE" });
 
 /** Local development only; the API rejects this unless dev login is enabled. */
 export const apiDevLogin = (email: string) =>

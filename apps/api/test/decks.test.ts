@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { InMemoryAiStore } from "../src/ai-store.ts";
+import { InMemoryAssetBlobStore, InMemoryAssetMetaStore } from "../src/assets-store.ts";
 import { createApp } from "../src/auth.ts";
 import { InMemoryDeckStore } from "../src/decks-store.ts";
 import {
@@ -76,7 +77,9 @@ function generationFetch() {
         }),
       );
     } else if (user.includes("Return one slide object")) {
-      json = openAiText(JSON.stringify({ ly: "bullets", t: "Slide 2 revised", items: ["one"] }));
+      json = user.includes('layout type "split"')
+        ? openAiText(JSON.stringify({ ly: "split", t: "Split revised", items: ["Short point"] }))
+        : openAiText(JSON.stringify({ ly: "bullets", t: "Slide 2 revised", items: ["one"] }));
     } else {
       json = openAiText('{"ok":true}');
     }
@@ -92,6 +95,8 @@ interface Harness {
   kv: InMemoryKv;
   deckStore: InMemoryDeckStore;
   aiStore: InMemoryAiStore;
+  assetMeta: InMemoryAssetMetaStore;
+  assetBlob: InMemoryAssetBlobStore;
   sent: JobMessage[];
   runJob: (jobId: string) => Promise<void>;
 }
@@ -100,11 +105,15 @@ function makeHarness(): Harness {
   const kv = new InMemoryKv();
   const deckStore = new InMemoryDeckStore();
   const aiStore = new InMemoryAiStore();
+  const assetMeta = new InMemoryAssetMetaStore();
+  const assetBlob = new InMemoryAssetBlobStore();
   const sent: JobMessage[] = [];
   const fetchFn = generationFetch();
   const jobOptions = {
     deckStore,
     aiStore,
+    assetMetaStore: assetMeta,
+    assetBlobStore: assetBlob,
     kv,
     encryptionSecret: "test-encryption-secret",
     fetchFn,
@@ -119,6 +128,8 @@ function makeHarness(): Harness {
     store: new InMemoryStore(),
     aiStore,
     deckStore,
+    assetMetaStore: assetMeta,
+    assetBlobStore: assetBlob,
     kv,
     encryptionSecret: "test-encryption-secret",
     allowDevLogin: true,
@@ -130,7 +141,7 @@ function makeHarness(): Harness {
   const runJob = async (jobId: string) => {
     await processJob(resolveJobDeps(undefined, jobOptions), jobId);
   };
-  return { app, kv, deckStore, aiStore, sent, runJob };
+  return { app, kv, deckStore, aiStore, assetMeta, assetBlob, sent, runJob };
 }
 
 async function login(app: Harness["app"], email: string) {
@@ -902,5 +913,163 @@ describe("editor + AI revise (Phase 5)", () => {
     const customBody = await toCustom.json();
     expect(customBody.deck.template).toBe("custom");
     expect(customBody.deck.content.themeTokens.ink).not.toBe("#FAFAFA");
+  });
+
+  test("Phase V3: asset upload magic-bytes guard, IDOR, limits, duplicate cloning, and revise media preservation", async () => {
+    const h = makeHarness();
+    const { cookie, deckId, content } = await makeReadyDeck(h, "media-owner@example.com", "v3m");
+    const cookieOther = await login(h.app, "media-other@example.com");
+
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52,
+    ]);
+    const jpgBytes = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    ]);
+    const webpBytes = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38,
+      0x20,
+    ]);
+
+    const upload = async (bytes: Uint8Array, name: string, type: string, c = cookie) => {
+      const form = new FormData();
+      form.append("file", new File([bytes.slice()], name, { type }));
+      return h.app.request(`/decks/${deckId}/assets`, {
+        method: "POST",
+        headers: { cookie: c },
+        body: form,
+      });
+    };
+
+    // SVG must be rejected even if claimed as image/png.
+    const svgRes = await upload(
+      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'),
+      "evil.png",
+      "image/png",
+    );
+    expect(svgRes.status).toBe(400);
+    expect(await svgRes.json()).toMatchObject({ code: "invalid_image_type" });
+
+    // Oversized > 2 MiB rejected.
+    const bigRes = await upload(new Uint8Array(2 * 1024 * 1024 + 16), "big.jpg", "image/jpeg");
+    expect(bigRes.status).toBe(413);
+
+    // Valid PNG upload succeeds and updates quota.
+    const pngRes = await upload(pngBytes, "hero.png", "image/png");
+    expect(pngRes.status).toBe(201);
+    const pngBody = await pngRes.json();
+    expect(pngBody.asset.mime).toBe("image/png");
+    expect(pngBody.asset.url).toBe(`/media/${pngBody.asset.id}`);
+    expect(pngBody.quota.bytes).toBeGreaterThanOrEqual(pngBytes.byteLength);
+
+    // Valid JPEG & WebP uploads succeed.
+    expect((await upload(jpgBytes, "pic.jpg", "image/jpeg")).status).toBe(201);
+    expect((await upload(webpBytes, "pic.webp", "image/webp")).status).toBe(201);
+
+    // Serving /media/:assetId returns private cached binary to owner only.
+    const mediaOk = await h.app.request(`/media/${pngBody.asset.id}`, { headers: { cookie } });
+    expect(mediaOk.status).toBe(200);
+    expect(mediaOk.headers.get("content-type")).toBe("image/png");
+    expect(mediaOk.headers.get("cache-control")).toBe("private, max-age=3600");
+    expect(mediaOk.headers.get("content-security-policy")).toBe("default-src 'none'");
+
+    const mediaAnon = await h.app.request(`/media/${pngBody.asset.id}`);
+    expect(mediaAnon.status).toBe(401);
+    const mediaOther = await h.app.request(`/media/${pngBody.asset.id}`, {
+      headers: { cookie: cookieOther },
+    });
+    expect(mediaOther.status).toBe(404);
+
+    // Attach media to slide 1 (converted to split) and slide 0 (cover).
+    const patchedDeck = {
+      ...content,
+      slides: content.slides.map((s: Record<string, unknown>, idx: number) =>
+        idx === 0
+          ? {
+              ...s,
+              media: { assetId: pngBody.asset.id, alt: "Hero", position: "right" as const },
+            }
+          : idx === 1
+            ? {
+                ly: "split" as const,
+                t: "Split slide",
+                items: ["Point A", "Point B"],
+                notes: "Keep me",
+                media: {
+                  assetId: pngBody.asset.id,
+                  alt: "Diagram photo",
+                  caption: "Arch",
+                  position: "left" as const,
+                  fit: "contain" as const,
+                },
+              }
+            : s,
+      ),
+    };
+    const patchRes = await h.app.request(`/decks/${deckId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ content: patchedDeck }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    // Duplicate deck clones referenced asset independently.
+    const dupRes = await h.app.request(`/decks/${deckId}/duplicate`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    expect(dupRes.status).toBe(201);
+    const dupBody = await dupRes.json();
+    const clonedAssetId = dupBody.deck.content.slides[0].media.assetId;
+    expect(clonedAssetId).not.toBe(pngBody.asset.id);
+    const clonedMediaRes = await h.app.request(`/media/${clonedAssetId}`, { headers: { cookie } });
+    expect(clonedMediaRes.status).toBe(200);
+
+    // AI revise preserves attached media on split slide.
+    const revJob = await (
+      await h.app.request(`/decks/${deckId}/jobs`, {
+        method: "POST",
+        headers: jsonHeaders(cookie),
+        body: JSON.stringify({
+          type: "revise",
+          source: "byok",
+          slideIndex: 1,
+          action: "shorten",
+          idempotencyKey: "v3-rev-media",
+        }),
+      })
+    ).json();
+    await h.runJob(revJob.job.id);
+    const revStatus = await (
+      await h.app.request(`/jobs/${revJob.job.id}`, { headers: { cookie } })
+    ).json();
+    expect(revStatus.job.status).toBe("done");
+    expect(revStatus.job.payload.resultSlide.media).toMatchObject({
+      assetId: pngBody.asset.id,
+      alt: "Diagram photo",
+    });
+
+    // Fill up remaining slots up to 8 assets/deck and verify 9th is blocked.
+    for (let i = 3; i < 8; i++) {
+      expect((await upload(jpgBytes, `extra-${i}.jpg`, "image/jpeg")).status).toBe(201);
+    }
+    const ninth = await upload(jpgBytes, "ninth.jpg", "image/jpeg");
+    expect(ninth.status).toBe(409);
+    expect(await ninth.json()).toMatchObject({ code: "asset_limit" });
+
+    // Deleting an asset removes it from /media/:id and frees a slot.
+    const delRes = await h.app.request(`/decks/${deckId}/assets/${pngBody.asset.id}`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(delRes.status).toBe(200);
+    expect(
+      (await h.app.request(`/media/${pngBody.asset.id}`, { headers: { cookie } })).status,
+    ).toBe(404);
+    // Cloned deck's asset remains intact after original asset deletion.
+    expect((await h.app.request(`/media/${clonedAssetId}`, { headers: { cookie } })).status).toBe(
+      200,
+    );
   });
 });

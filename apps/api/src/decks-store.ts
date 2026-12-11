@@ -82,6 +82,7 @@ export interface DeckStore {
   latestJobForDeck(deckId: string): Promise<JobRecord | null>;
   updateJob(id: string, patch: Partial<JobRecord>): Promise<JobRecord | null>;
   /** Phase 6 cron: hard-delete soft-deleted decks older than cutoff (and their jobs). */
+  listDeletedDeckIdsBefore(cutoffIso: string): Promise<string[]>;
   purgeDeletedDecksBefore(cutoffIso: string): Promise<number>;
   /** Phase 6 cron: delete failed/cancelled jobs whose last update is older than cutoff. */
   purgeFinishedJobsBefore(cutoffIso: string): Promise<number>;
@@ -154,6 +155,11 @@ export class InMemoryDeckStore implements DeckStore {
     const next = { ...cur, ...patch, id: cur.id, updatedAt: nowIso() };
     this.jobs.set(id, next);
     return clone(next);
+  }
+  async listDeletedDeckIdsBefore(cutoffIso: string) {
+    return [...this.decks.values()]
+      .filter((d) => d.deletedAt && d.deletedAt < cutoffIso)
+      .map((d) => d.id);
   }
   async purgeDeletedDecksBefore(cutoffIso: string) {
     let n = 0;
@@ -428,6 +434,14 @@ export class D1DeckStore implements DeckStore {
       )
       .run();
     return next;
+  }
+
+  async listDeletedDeckIdsBefore(cutoffIso: string) {
+    const { results } = await this.db
+      .prepare("SELECT id FROM decks WHERE deleted_at IS NOT NULL AND deleted_at < ?")
+      .bind(cutoffIso)
+      .all<{ id: string }>();
+    return (results ?? []).map((r) => r.id);
   }
 
   async purgeDeletedDecksBefore(cutoffIso: string) {

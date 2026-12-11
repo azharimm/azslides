@@ -1,5 +1,6 @@
 import { generateDeck, generateOutline, reviseSlide } from "./ai-service.ts";
 import { type AiStore, getAiStore, todayUtc } from "./ai-store.ts";
+import type { AssetBlobStore, AssetMetaStore } from "./assets-store.ts";
 import { type ByokContext, loadByok, touchByok } from "./byok.ts";
 import { type DeckRecord, type DeckStore, getDeckStore, type JobRecord } from "./decks-store.ts";
 import { getKv } from "./kv.ts";
@@ -16,6 +17,8 @@ export interface JobQueueLike {
 
 export interface JobRuntimeOptions {
   deckStore?: DeckStore;
+  assetMetaStore?: AssetMetaStore;
+  assetBlobStore?: AssetBlobStore;
   aiStore?: AiStore;
   kv?: KvLike;
   encryptionSecret?: string;
@@ -280,8 +283,12 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
         fetchFn: deps.fetchFn,
       });
       if (await wasCancelled()) return;
-      // Speaker notes stay untouched by a revision, whatever the model returned.
-      const result = { ...revised, notes: base.notes };
+      // Speaker notes and attached slide media stay untouched by a revision.
+      const result = {
+        ...revised,
+        notes: base.notes,
+        ...("media" in base && base.media ? { media: base.media } : {}),
+      };
       await deps.deckStore.updateJob(job.id, {
         status: "done",
         errorCode: null,

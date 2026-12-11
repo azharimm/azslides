@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { purgeByokForSession, registerAiRoutes } from "./ai-routes.ts";
 import type { AiStore } from "./ai-store.ts";
+import type { AssetBlobStore, AssetMetaStore } from "./assets-store.ts";
 import { newId, randomToken, sha256Hex } from "./crypto.ts";
 import { registerDeckRoutes } from "./decks-routes.ts";
 import type { DeckStore } from "./decks-store.ts";
@@ -40,6 +41,8 @@ export interface AppOptions {
   aiFetchFn?: typeof fetch;
   dailyCapDefault?: number;
   deckStore?: DeckStore;
+  assetMetaStore?: AssetMetaStore;
+  assetBlobStore?: AssetBlobStore;
   queue?: JobQueueLike;
   sponsorCreds?: ProviderCreds | null;
   /** Phase 6: single-owner self-host workspace (env SELF_HOST=true). */
@@ -116,7 +119,7 @@ export function createApp(options: AppOptions = {}) {
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Referrer-Policy", "no-referrer");
     c.header("X-Frame-Options", "DENY");
-    c.header("Cache-Control", "no-store");
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
   });
 
   const selfHostOf = (env: ApiEnv | undefined) => isSelfHost(env, options.selfHost);
@@ -319,6 +322,8 @@ export function createApp(options: AppOptions = {}) {
 
   registerDeckRoutes(app, {
     deckStore: options.deckStore,
+    assetMetaStore: options.assetMetaStore,
+    assetBlobStore: options.assetBlobStore,
     aiStore: options.aiStore,
     kv: options.kv,
     encryptionSecret: options.encryptionSecret,

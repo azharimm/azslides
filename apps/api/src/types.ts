@@ -15,6 +15,21 @@ export interface KvLike {
   delete(key: string): Promise<void>;
 }
 
+export interface R2ObjectBodyLike {
+  arrayBuffer(): Promise<ArrayBuffer>;
+  httpMetadata?: { contentType?: string };
+}
+
+export interface R2BucketLike {
+  put(
+    key: string,
+    value: ArrayBuffer | ArrayBufferView | ReadableStream | string | Blob,
+    options?: { httpMetadata?: { contentType?: string } },
+  ): Promise<unknown>;
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+  delete(keys: string | string[]): Promise<void>;
+}
+
 export interface ApiEnv {
   DB?: D1DatabaseLike;
   KV?: KvLike;
@@ -29,6 +44,9 @@ export interface ApiEnv {
   SELF_HOST_OWNER_EMAIL?: string;
   /** SQLite file path (Bun/Docker self-host only; Workers uses D1). */
   SQLITE_PATH?: string;
+  /** Local uploads directory (Bun/Docker self-host only; Workers uses R2). */
+  UPLOADS_DIR?: string;
+  ASSETS_BUCKET?: R2BucketLike;
   KEY_ENCRYPTION_SECRET?: string;
   DAILY_FREE_CAP_UNITS?: string;
   AI?: { run(model: string, inputs: Record<string, unknown>): Promise<unknown> };

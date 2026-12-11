@@ -6,10 +6,20 @@ import {
   LIMITS,
   normalizeThemeTokens,
   outlineEditSchema,
+  type SlideBlock,
   themeTokensSchema,
 } from "@azslides/shared";
 import type { Hono } from "hono";
 import { todayUtc } from "./ai-store.ts";
+import {
+  type AssetBlobStore,
+  type AssetMetaStore,
+  type AssetRecord,
+  buildAssetStorageKey,
+  detectImageMime,
+  getAssetBlobStore,
+  getAssetMetaStore,
+} from "./assets-store.ts";
 import { type ByokContext, deleteByok, loadByok } from "./byok.ts";
 import { newId } from "./crypto.ts";
 import {
@@ -59,8 +69,10 @@ function codeStatus(code: string): 400 | 401 | 404 | 409 | 413 | 429 | 503 {
     case "stale_suggestion":
     case "already_applied":
     case "not_revisable":
+    case "asset_limit":
       return 409;
     case "storage_limit":
+    case "asset_too_large":
       return 413;
     default:
       return 400;
@@ -98,6 +110,8 @@ function longSlideCount(deck: DeckRecord): number {
       tooLong =
         s.cards.length > 4 || s.cards.some((c) => c.title.length > 60 || c.body.length > 160);
     else if (s.ly === "callout") tooLong = s.highlight.length > 240 || (s.points?.length ?? 0) > 3;
+    else if (s.ly === "split") tooLong = s.items.length > 5 || s.items.join("").length > 220;
+    else if (s.ly === "media") tooLong = (s.sub?.length ?? 0) > 200;
     if (tooLong) n++;
   }
   return n;
@@ -137,12 +151,27 @@ async function ownedDeck(
   return deck;
 }
 
-async function quotaOf(deckStore: DeckStore, userId: string) {
+function publicAsset(a: AssetRecord) {
+  return {
+    id: a.id,
+    deckId: a.deckId,
+    mime: a.mime,
+    bytes: a.bytes,
+    source: a.source,
+    credit: a.credit,
+    url: `/media/${a.id}`,
+    createdAt: a.createdAt,
+  };
+}
+
+async function quotaOf(deckStore: DeckStore, assetMetaStore: AssetMetaStore, userId: string) {
   const decks = await deckStore.listDecks(userId);
+  const activeIds = new Set(decks.map((d) => d.id));
+  const assetBytes = await assetMetaStore.sumActiveBytesForUser(userId, activeIds);
   return {
     count: decks.length,
     maxDecks: LIMITS.maxDecks,
-    bytes: decks.reduce((a, d) => a + deckBytes(d), 0),
+    bytes: decks.reduce((a, d) => a + deckBytes(d), 0) + assetBytes,
     maxBytes: LIMITS.maxBytesPerAccount,
   };
 }
@@ -182,29 +211,38 @@ async function checkSourceAvailable(
 }
 
 export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
-  const resolve = (c: { env?: ApiEnv }): { deps: JobDeps; store: DeckStore } => {
+  const resolve = (c: {
+    env?: ApiEnv;
+  }): {
+    deps: JobDeps;
+    store: DeckStore;
+    assetMeta: AssetMetaStore;
+    assetBlob: AssetBlobStore;
+  } => {
     const deps = resolveJobDeps(c.env, options);
     const store = options.deckStore ?? deps.deckStore;
+    const assetMeta = options.assetMetaStore ?? getAssetMetaStore(c.env?.DB);
+    const assetBlob = options.assetBlobStore ?? getAssetBlobStore(c.env);
     void getDeckStore;
-    return { deps, store };
+    return { deps, store, assetMeta, assetBlob };
   };
 
   app.get("/decks", async (c) => {
     const user = c.get("user") as UserRecord | undefined;
     if (!user) return c.json({ code: "unauthorized" }, 401);
-    const { store } = resolve(c);
+    const { store, assetMeta } = resolve(c);
     const decks = await store.listDecks(user.id);
     const summaries = await Promise.all(
       decks.map(async (d) => publicDeck(d, await store.latestJobForDeck(d.id))),
     );
-    return c.json({ decks: summaries, quota: await quotaOf(store, user.id) });
+    return c.json({ decks: summaries, quota: await quotaOf(store, assetMeta, user.id) });
   });
 
   app.post("/decks", async (c) => {
     const user = c.get("user") as UserRecord | undefined;
     if (!user) return c.json({ code: "unauthorized" }, 401);
     const session = c.get("session") as SessionRecord | undefined;
-    const { deps, store } = resolve(c);
+    const { deps, store, assetMeta } = resolve(c);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const idemKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
     if (idemKey) {
@@ -245,7 +283,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       if (daily.spent >= daily.cap) return c.json({ code: "paused" }, 503);
     }
 
-    const quota = await quotaOf(store, user.id);
+    const quota = await quotaOf(store, assetMeta, user.id);
     if (quota.count >= LIMITS.maxDecks) return c.json({ code: "deck_limit" }, 409);
     const estimated =
       deckBytes({ inputText: input.input, outline: null, content: null } as DeckRecord) +
@@ -324,7 +362,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
   app.patch("/decks/:id", async (c) => {
     const user = c.get("user") as UserRecord | undefined;
     if (!user) return c.json({ code: "unauthorized" }, 401);
-    const { deps, store } = resolve(c);
+    const { deps, store, assetMeta } = resolve(c);
     const deck = await ownedDeck(deps, store, user, c.req.param("id"));
     if (!deck) return c.json({ code: "not_found" }, 404);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -376,6 +414,14 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       if (content.dlang !== deck.deckLang || first?.ly !== "cover" || last?.ly !== "end") {
         return c.json({ code: "invalid_content" }, 400);
       }
+      for (const s of content.slides) {
+        if ("media" in s && s.media?.assetId) {
+          const asset = await assetMeta.getAsset(s.media.assetId);
+          if (asset && (asset.userId !== user.id || asset.deckId !== deck.id)) {
+            return c.json({ code: "invalid_content" }, 400);
+          }
+        }
+      }
       patch.content = content;
       patch.title = content.title;
       patch.template = content.template;
@@ -390,7 +436,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     }
     if (Object.keys(patch).length === 0) return c.json({ code: "nothing_to_update" }, 400);
 
-    const quota = await quotaOf(store, user.id);
+    const quota = await quotaOf(store, assetMeta, user.id);
     const updated = { ...deck, ...patch };
     const delta = deckBytes(updated) - deckBytes(deck);
     if (quota.bytes + delta > LIMITS.maxBytesPerAccount) {
@@ -403,19 +449,57 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
   app.post("/decks/:id/duplicate", async (c) => {
     const user = c.get("user") as UserRecord | undefined;
     if (!user) return c.json({ code: "unauthorized" }, 401);
-    const { deps, store } = resolve(c);
+    const { deps, store, assetMeta, assetBlob } = resolve(c);
     const deck = await ownedDeck(deps, store, user, c.req.param("id"));
     if (!deck) return c.json({ code: "not_found" }, 404);
-    const quota = await quotaOf(store, user.id);
+    const quota = await quotaOf(store, assetMeta, user.id);
     if (quota.count >= LIMITS.maxDecks) return c.json({ code: "deck_limit" }, 409);
-    if (quota.bytes + deckBytes(deck) > LIMITS.maxBytesPerAccount) {
+
+    const referencedIds = new Set<string>();
+    for (const s of deck.content?.slides ?? []) {
+      if ("media" in s && s.media?.assetId) referencedIds.add(s.media.assetId);
+    }
+    const sourceAssets = (await assetMeta.listAssetsForDeck(deck.id)).filter((a) =>
+      referencedIds.has(a.id),
+    );
+    const assetCopyBytes = sourceAssets.reduce((sum, a) => sum + a.bytes, 0);
+    if (quota.bytes + deckBytes(deck) + assetCopyBytes > LIMITS.maxBytesPerAccount) {
       return c.json({ code: "storage_limit" }, 413);
     }
     const now = new Date().toISOString();
     const suffix = deck.deckLang === "id" ? " (salinan)" : " (copy)";
+    const newDeckId = newId("deck");
+    const clonedContent = deck.content ? structuredCloneSafe(deck.content) : null;
+    const idMap = new Map<string, string>();
+    for (const srcAsset of sourceAssets) {
+      const blob = await assetBlob.get(srcAsset.storageKey);
+      if (!blob) continue;
+      const clonedId = newId("ast");
+      const storageKey = buildAssetStorageKey(user.id, newDeckId, clonedId, srcAsset.mime);
+      await assetBlob.put(storageKey, blob.data, srcAsset.mime);
+      await assetMeta.createAsset({
+        ...srcAsset,
+        id: clonedId,
+        deckId: newDeckId,
+        storageKey,
+        createdAt: now,
+      });
+      idMap.set(srcAsset.id, clonedId);
+    }
+    if (clonedContent) {
+      clonedContent.slides = clonedContent.slides.map((s) => {
+        if ("media" in s && s.media?.assetId && idMap.has(s.media.assetId)) {
+          return {
+            ...s,
+            media: { ...s.media, assetId: idMap.get(s.media.assetId) as string },
+          };
+        }
+        return s;
+      });
+    }
     const copy: DeckRecord = {
       ...deck,
-      id: newId("deck"),
+      id: newDeckId,
       title: `${Array.from(deck.title)
         .slice(0, 200 - suffix.length)
         .join("")}${suffix}`,
@@ -425,7 +509,7 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       createdAt: now,
       updatedAt: now,
       outline: deck.outline ? structuredCloneSafe(deck.outline) : null,
-      content: deck.content ? structuredCloneSafe(deck.content) : null,
+      content: clonedContent,
     };
     // A duplicated draft has no running job; content (if any) stays ready.
     await store.createDeck(copy);
@@ -601,8 +685,13 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     if (stale && body.force !== true) {
       return c.json({ code: "stale_suggestion", job: publicJob(job) }, 409);
     }
-    // Speaker notes of the revised slide are never changed by a revision.
-    const result = { ...job.payload.resultSlide, notes: job.payload.baseSlide?.notes };
+    // Speaker notes and attached slide media of the revised slide are never changed by a revision.
+    const baseSlide = job.payload.baseSlide;
+    const result = {
+      ...job.payload.resultSlide,
+      notes: baseSlide?.notes,
+      ...(baseSlide && "media" in baseSlide && baseSlide.media ? { media: baseSlide.media } : {}),
+    } as SlideBlock;
     const slides = deck.content.slides.map((s, i) => (i === idx ? result : s));
     const newContent = { ...deck.content, slides };
     if (!deckSchema.safeParse(newContent).success) {
@@ -743,6 +832,131 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
     }
     await enqueueJob(deps, resolveJobQueue(c.env, options), job.id);
     return c.json({ job: publicJob(nextJob), deck: publicDeck(deck, nextJob) });
+  });
+
+  // ---- Slide image assets (Phase V3) ---------------------------------------
+
+  app.get("/decks/:id/assets", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store, assetMeta } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const assets = await assetMeta.listAssetsForDeck(deck.id);
+    return c.json({ assets: assets.map(publicAsset) });
+  });
+
+  app.post("/decks/:id/assets", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store, assetMeta, assetBlob } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+
+    if (!(await checkRateLimit(deps.kv, `rl:assets-user:${user.id}`, 60))) {
+      return c.json({ code: "rate" }, 429);
+    }
+
+    const body = await c.req.parseBody().catch(() => null);
+    const file = body?.file as
+      | { size?: number; arrayBuffer?: () => Promise<ArrayBuffer> }
+      | undefined;
+    if (!file || typeof file.arrayBuffer !== "function") {
+      return c.json({ code: "file_required" }, 400);
+    }
+    if (typeof file.size === "number" && file.size > LIMITS.maxAssetBytes) {
+      return c.json({ code: "asset_too_large" }, 413);
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.byteLength === 0) return c.json({ code: "file_required" }, 400);
+    if (bytes.byteLength > LIMITS.maxAssetBytes) {
+      return c.json({ code: "asset_too_large" }, 413);
+    }
+
+    const mime = detectImageMime(bytes);
+    if (!mime) return c.json({ code: "invalid_image_type" }, 400);
+
+    const existingCount = await assetMeta.countAssetsForDeck(deck.id);
+    if (existingCount >= LIMITS.maxAssetsPerDeck) {
+      return c.json({ code: "asset_limit" }, 409);
+    }
+
+    const quota = await quotaOf(store, assetMeta, user.id);
+    if (quota.bytes + bytes.byteLength > LIMITS.maxBytesPerAccount) {
+      return c.json({ code: "storage_limit" }, 413);
+    }
+
+    const rawCredit = typeof body?.credit === "string" ? body.credit.trim().slice(0, 160) : "";
+    if (/<\s*script/i.test(rawCredit) || /javascript\s*:/i.test(rawCredit)) {
+      return c.json({ code: "invalid_input" }, 400);
+    }
+
+    const assetId = newId("ast");
+    const storageKey = buildAssetStorageKey(user.id, deck.id, assetId, mime);
+    const record: AssetRecord = {
+      id: assetId,
+      userId: user.id,
+      deckId: deck.id,
+      mime,
+      bytes: bytes.byteLength,
+      source: "upload",
+      credit: rawCredit || null,
+      storageKey,
+      createdAt: new Date().toISOString(),
+    };
+    await assetBlob.put(storageKey, bytes, mime);
+    try {
+      await assetMeta.createAsset(record);
+    } catch (err) {
+      await assetBlob.delete(storageKey).catch(() => undefined);
+      throw err;
+    }
+
+    return c.json(
+      { asset: publicAsset(record), quota: await quotaOf(store, assetMeta, user.id) },
+      201,
+    );
+  });
+
+  app.delete("/decks/:id/assets/:assetId", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store, assetMeta, assetBlob } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    const asset = await assetMeta.getAsset(c.req.param("assetId"));
+    if (!asset || asset.userId !== user.id || asset.deckId !== deck.id) {
+      return c.json({ code: "not_found" }, 404);
+    }
+    await assetBlob.delete(asset.storageKey).catch(() => undefined);
+    await assetMeta.deleteAsset(asset.id);
+    return c.json({ ok: true });
+  });
+
+  app.get("/media/:assetId", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { store, assetMeta, assetBlob } = resolve(c);
+    const asset = await assetMeta.getAsset(c.req.param("assetId"));
+    if (!asset || asset.userId !== user.id) {
+      return c.json({ code: "not_found" }, 404);
+    }
+    const deck = await store.getDeck(asset.deckId);
+    if (!deck || deck.deletedAt || deck.userId !== user.id) {
+      return c.json({ code: "not_found" }, 404);
+    }
+    const blob = await assetBlob.get(asset.storageKey);
+    if (!blob) return c.json({ code: "not_found" }, 404);
+    return new Response(new Uint8Array(blob.data), {
+      status: 200,
+      headers: {
+        "Content-Type": asset.mime,
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+      },
+    });
   });
 
   return app;

@@ -8,6 +8,9 @@ export const LIMITS = {
   maxSlides: 10,
   maxDecks: 20,
   maxBytesPerAccount: 100 * 1024 * 1024,
+  maxAssetsPerDeck: 8,
+  maxAssetBytes: 2 * 1024 * 1024,
+  allowedAssetMimes: ["image/jpeg", "image/png", "image/webp"] as const,
   maxDiagramNodes: 5,
 } as const;
 
@@ -22,6 +25,8 @@ export const MIDDLE_LAYOUTS = [
   "table",
   "cards",
   "callout",
+  "split",
+  "media",
 ] as const;
 export type MiddleLayoutId = (typeof MIDDLE_LAYOUTS)[number];
 
@@ -57,6 +62,16 @@ export const cardItemSchema = z.object({
 });
 export type CardItem = z.infer<typeof cardItemSchema>;
 
+export const slideMediaSchema = z.object({
+  assetId: z.string().regex(/^[a-zA-Z0-9_-]{4,80}$/),
+  alt: z.string().max(240),
+  caption: z.string().max(240).optional(),
+  credit: z.string().max(160).optional(),
+  position: z.enum(["left", "right", "cover"]).optional(),
+  fit: z.enum(["cover", "contain"]).optional(),
+});
+export type SlideMedia = z.infer<typeof slideMediaSchema>;
+
 function hasUnsafeMarkup(v: unknown): boolean {
   const prose = (node: unknown): string[] =>
     typeof node === "string"
@@ -75,7 +90,12 @@ function hasUnsafeMarkup(v: unknown): boolean {
 }
 
 const rawSlideSchema = z.discriminatedUnion("ly", [
-  z.object({ ...base, ly: z.literal("cover"), sub: z.string().max(300).optional() }),
+  z.object({
+    ...base,
+    ly: z.literal("cover"),
+    sub: z.string().max(300).optional(),
+    media: slideMediaSchema.optional(),
+  }),
   z.object({
     ...base,
     ly: z.literal("bullets"),
@@ -132,6 +152,19 @@ const rawSlideSchema = z.discriminatedUnion("ly", [
     ly: z.literal("callout"),
     highlight: z.string().min(1).max(360),
     points: z.array(z.string().min(1).max(200)).max(3).optional(),
+  }),
+  z.object({
+    ...base,
+    ly: z.literal("split"),
+    p: z.string().max(400).optional(),
+    items: z.array(z.string().min(1).max(300)).min(1).max(6),
+    media: slideMediaSchema.optional(),
+  }),
+  z.object({
+    ...base,
+    ly: z.literal("media"),
+    sub: z.string().max(300).optional(),
+    media: slideMediaSchema.optional(),
   }),
   z.object({ ...base, ly: z.literal("end"), sub: z.string().max(300).optional() }),
 ]);

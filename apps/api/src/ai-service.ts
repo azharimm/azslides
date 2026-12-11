@@ -111,7 +111,7 @@ export interface DeckInput {
 }
 
 const LAYOUT_SPEC =
-  'Each slide: {"ly": one of cover|bullets|two|code|diagram|quote|stats|timeline|table|cards|callout|end, "kick": short mono label, "t": title, "notes": speaker notes}. ' +
+  'Each slide: {"ly": one of cover|bullets|two|code|diagram|quote|stats|timeline|table|cards|callout|split|media|end, "kick": short mono label, "t": title, "notes": speaker notes}. ' +
   'cover/end add "sub". ' +
   'bullets adds "items":[...short points] and optional "p". ' +
   'two adds "cols":[{"h":heading,"items":[...]},{"h":...,"items":[...]}]. ' +
@@ -123,6 +123,9 @@ const LAYOUT_SPEC =
   'table adds "headers":[2-4 column titles], "rows":[[...exact same length as headers]] (2-5 rows), optional "cap". ' +
   'cards adds "cards":[{"tag":"optional short tag","title":"card title","body":"1-2 short sentences"}] (2-4 cards; use for features/pillars/concepts). ' +
   'callout adds "highlight":"one key takeaway statement", optional "points":[1-3 short supporting points]. ' +
+  'split adds "items":[1-6 short points] and optional "p" (text column beside an image slot). ' +
+  'media adds optional "sub" (image showcase slide). ' +
+  'Never invent "media" or "assetId"; omit "media" when generating slides. ' +
   "First slide cover, last slide end. Prefer structured variety (stats, timeline, table, cards, callout) over repeating bullets, and keep text short enough to fit one slide.";
 
 export async function generateDeck(
@@ -195,7 +198,7 @@ export async function reviseSlide(
         : `Apply this instruction: ${(opts.instruction ?? "").slice(0, 200)}`;
   const user =
     `${instruction}\nKeep the same layout type "${slide.ly}" and the same language (${opts.deckLang}). ` +
-    `Return one slide object with the same JSON shape as the input.\n\nSlide:\n${wrapData(JSON.stringify(slide))}`;
+    `Return one slide object with the same JSON shape as the input. Omit "media" (any attached media is preserved automatically).\n\nSlide:\n${wrapData(JSON.stringify(slide))}`;
   return generateStructured(creds, SYSTEM_BASE, user, slideSchema, {
     fetchFn: opts.fetchFn,
     validateExtra: (v) =>

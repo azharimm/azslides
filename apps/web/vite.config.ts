@@ -38,6 +38,7 @@ export default defineConfig({
       "/ai": api,
       "/decks": api,
       "/jobs": api,
+      "/media": api,
     },
   },
 });

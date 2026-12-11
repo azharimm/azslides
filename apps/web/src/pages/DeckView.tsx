@@ -1,8 +1,10 @@
 import {
   CURATED_SHUFFLE_PALETTES,
   isLibraryTemplate,
+  LIMITS,
   normalizeThemeTokens,
   resolveThemePalette,
+  type SlideMedia,
   THEME_DECOS,
   THEME_RADII,
   type ThemeTokens,
@@ -15,15 +17,20 @@ import {
   apiCancelJob,
   apiCreateJob,
   apiDeleteDeck,
+  apiDeleteDeckAsset,
   apiDuplicateDeck,
   apiGetAiKey,
   apiGetDeck,
   apiGetJob,
+  apiListDeckAssets,
   apiPatchDeck,
   apiUndoRevision,
+  apiUploadDeckAsset,
+  type DeckAsset,
   type DeckContent,
   type DeckInfo,
   type DeckSlide,
+  mediaUrl,
 } from "../api.ts";
 import { ExportModal } from "../components/ExportModal.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
@@ -33,6 +40,7 @@ import { SlidePreview } from "../components/SlidePreview.tsx";
 import { LangSwitch, ThemeToggle } from "../components/ThemeToggle.tsx";
 import { TEMPLATE_NAMES, TEMPLATE_ORDER } from "../examples.ts";
 import { type Lang, type StringKey, t } from "../i18n.ts";
+import { compressImageForSlide, formatBytesShort } from "../image-compress.ts";
 import { useSession } from "../session.tsx";
 import { jobErrorText } from "./NewDeck.tsx";
 
@@ -45,6 +53,8 @@ const LAYOUT_BUTTONS: { ly: DeckSlide["ly"]; icon: IconName; labelKey: StringKey
   { ly: "table", icon: "table-2", labelKey: "layout.table" },
   { ly: "cards", icon: "layout-grid", labelKey: "layout.cards" },
   { ly: "callout", icon: "megaphone", labelKey: "layout.callout" },
+  { ly: "split", icon: "panel-right", labelKey: "layout.split" },
+  { ly: "media", icon: "image", labelKey: "layout.media" },
   { ly: "code", icon: "code", labelKey: "layout.code" },
   { ly: "diagram", icon: "workflow", labelKey: "layout.diagram" },
   { ly: "quote", icon: "text-quote", labelKey: "editor.quote" },
@@ -113,6 +123,15 @@ function slideLines(s: DeckSlide): string[] {
       out.push(s.highlight);
       if (s.points) out.push(...s.points);
       break;
+    case "split":
+      if (s.p) out.push(s.p);
+      out.push(...s.items);
+      if (s.media?.caption) out.push(s.media.caption);
+      break;
+    case "media":
+      if (s.sub) out.push(s.sub);
+      if (s.media?.caption) out.push(s.media.caption);
+      break;
   }
   return out;
 }
@@ -157,6 +176,8 @@ function isSaveable(content: DeckContent): boolean {
     } else if (s.ly === "callout") {
       if (!s.highlight.trim()) return false;
       if ((s.points ?? []).length > 3 || (s.points ?? []).some((p) => !p.trim())) return false;
+    } else if (s.ly === "split") {
+      if (s.items.length < 1 || s.items.length > 6 || s.items.some((x) => !x.trim())) return false;
     }
   }
   return true;
@@ -176,6 +197,10 @@ function extractLines(base: DeckSlide): string[] {
       return base.items.map((it) => `${it.value} — ${it.label}`);
     case "callout":
       return [base.highlight, ...(base.points ?? [])];
+    case "split":
+      return base.items;
+    case "media":
+      return base.sub ? [base.sub] : [];
     case "diagram":
       return base.nodes;
     case "quote":
@@ -187,12 +212,19 @@ function extractLines(base: DeckSlide): string[] {
 
 function defaultSlideFor(ly: DeckSlide["ly"], base: DeckSlide, deckLang: "en" | "id"): DeckSlide {
   const common = { kick: base.kick, t: base.t, notes: base.notes };
+  const existingMedia = "media" in base ? base.media : undefined;
   const point = deckLang === "id" ? "Poin baru" : "New point";
   const col = deckLang === "id" ? "Kolom" : "Column";
   const lines = extractLines(base).filter((x) => x.trim().length > 0);
 
   switch (ly) {
     case "cover":
+      return {
+        ...common,
+        ly,
+        sub: base.ly === "cover" || base.ly === "end" ? base.sub : "",
+        media: existingMedia,
+      };
     case "end":
       return { ...common, ly, sub: base.ly === "cover" || base.ly === "end" ? base.sub : "" };
     case "bullets":
@@ -350,6 +382,26 @@ function defaultSlideFor(ly: DeckSlide["ly"], base: DeckSlide, deckLang: "en" | 
         highlight: lines[0] ?? base.t,
         points: lines.slice(1, 4).length ? lines.slice(1, 4) : undefined,
       };
+    case "split":
+      return {
+        ...common,
+        ly,
+        p: base.ly === "bullets" || base.ly === "split" ? base.p : undefined,
+        items: lines.length ? lines.slice(0, 6) : [point],
+        media: existingMedia,
+      };
+    case "media":
+      return {
+        ...common,
+        ly,
+        sub:
+          base.ly === "media"
+            ? base.sub
+            : base.ly === "cover" || base.ly === "end"
+              ? base.sub
+              : lines[0],
+        media: existingMedia,
+      };
   }
 }
 
@@ -385,6 +437,11 @@ export function DeckViewPage() {
   const [reviseBusy, setReviseBusy] = useState(false);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const [deckAssets, setDeckAssets] = useState<DeckAsset[]>([]);
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [imgNote, setImgNote] = useState<string | null>(null);
+  const [imgErr, setImgErr] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<DeckContent | null>(null);
   const dirtyRef = useRef(false);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -535,6 +592,11 @@ export function DeckViewPage() {
         }
         contentRef.current = initial;
         setContent(initial);
+        void apiListDeckAssets(id)
+          .then((res) => {
+            if (!cancelled) setDeckAssets(res.assets);
+          })
+          .catch(() => undefined);
       } catch {
         if (!cancelled) setMissing(true);
       }
@@ -877,6 +939,69 @@ export function DeckViewPage() {
 
   const customLen = Array.from(customInstruction).length;
   const deckLangName = content.dlang === "id" ? "Bahasa Indonesia" : "English";
+
+  const handleImagePick = async (file: File | undefined) => {
+    if (!file || !slide || (slide.ly !== "cover" && slide.ly !== "split" && slide.ly !== "media")) {
+      return;
+    }
+    setImgErr(null);
+    setImgNote(null);
+    if (deckAssets.length >= LIMITS.maxAssetsPerDeck) {
+      setImgErr(t(lang, "editor.imageLimitErr", { max: LIMITS.maxAssetsPerDeck }));
+      return;
+    }
+    setUploadingImg(true);
+    try {
+      const compressed = await compressImageForSlide(file);
+      const { asset } = await apiUploadDeckAsset(deckId, compressed.blob, compressed.filename);
+      setDeckAssets((prev) => [...prev, asset]);
+      setImgNote(
+        t(lang, "editor.imageCompressed", {
+          from: formatBytesShort(compressed.originalBytes),
+          to: formatBytesShort(compressed.compressedBytes),
+        }),
+      );
+      const prevMedia = slide.media;
+      const nextMedia: SlideMedia = {
+        assetId: asset.id,
+        alt: prevMedia?.alt || slide.t || "Slide image",
+        caption: prevMedia?.caption,
+        credit: prevMedia?.credit,
+        position: prevMedia?.position ?? "right",
+        fit: prevMedia?.fit ?? "cover",
+      };
+      updateSlide({ ...slide, media: nextMedia });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      const code =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : msg;
+      if (code === "invalid_image_type") setImgErr(t(lang, "editor.imageTypeErr"));
+      else if (code === "asset_too_large" || code === "storage_limit")
+        setImgErr(t(lang, "editor.imageSizeErr"));
+      else if (code === "asset_limit")
+        setImgErr(t(lang, "editor.imageLimitErr", { max: LIMITS.maxAssetsPerDeck }));
+      else setImgErr(t(lang, "editor.imageUploadErr"));
+    } finally {
+      setUploadingImg(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleDeleteAsset = async (assetId: string) => {
+    try {
+      await apiDeleteDeckAsset(deckId, assetId);
+      setDeckAssets((prev) => prev.filter((a) => a.id !== assetId));
+      // Detach from any slide referencing the deleted asset so broken images never remain.
+      const cleaned = slides.map((s) =>
+        "media" in s && s.media?.assetId === assetId ? { ...s, media: undefined } : s,
+      );
+      updateContent({ ...content, slides: cleaned });
+    } catch {
+      showToast(t(lang, "editor.imageUploadErr"), { err: true });
+    }
+  };
 
   return (
     <div className="ed">
@@ -2026,6 +2151,278 @@ export function DeckViewPage() {
                       }
                     />
                   </>
+                ) : null}
+
+                {slide.ly === "split" ? (
+                  <>
+                    <EditorTextField
+                      id="ed-split-p"
+                      label={t(lang, "editor.introLine")}
+                      value={slide.p ?? ""}
+                      onChange={(v) => updateSlide({ ...slide, p: v || undefined })}
+                    />
+                    <ItemsEditor
+                      label={
+                        <>
+                          {t(lang, "editor.points")}
+                          <span className="opt">{t(lang, "editor.pointsHint")}</span>
+                        </>
+                      }
+                      ariaPrefix={t(lang, "editor.points")}
+                      items={slide.items ?? []}
+                      maxItems={6}
+                      addLabel={t(lang, "editor.addPoint")}
+                      removeLabel={t(lang, "editor.removePoint")}
+                      onChange={(items) => updateSlide({ ...slide, items })}
+                    />
+                  </>
+                ) : null}
+
+                {slide.ly === "media" ? (
+                  <EditorTextField
+                    id="ed-media-sub"
+                    label={t(lang, "editor.subtitle")}
+                    value={slide.sub ?? ""}
+                    onChange={(v) => updateSlide({ ...slide, sub: v || undefined })}
+                  />
+                ) : null}
+
+                {slide.ly === "cover" || slide.ly === "split" || slide.ly === "media" ? (
+                  <div className="ed-img-box">
+                    <div className="ed-img-hd">
+                      <span className="label" style={{ margin: 0 }}>
+                        <Icon name="image" size="sm" />
+                        {t(lang, "editor.image")}
+                      </span>
+                      <span className="tiny muted mono">
+                        {t(lang, "editor.imageCount", {
+                          n: deckAssets.length,
+                          max: LIMITS.maxAssetsPerDeck,
+                        })}
+                      </span>
+                    </div>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      hidden
+                      onChange={(e) => void handleImagePick(e.target.files?.[0])}
+                    />
+
+                    {slide.media?.assetId ? (
+                      <div className="ed-img-prev">
+                        <img src={mediaUrl(slide.media.assetId)} alt={slide.media.alt} />
+                      </div>
+                    ) : null}
+
+                    <div className="ed-img-actions">
+                      <button
+                        type="button"
+                        className="btn sm"
+                        disabled={uploadingImg}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <Icon
+                          name={uploadingImg ? "loader-circle" : "upload"}
+                          size="sm"
+                          className={uploadingImg ? "spin" : undefined}
+                        />
+                        {uploadingImg
+                          ? t(lang, "editor.uploadingImage")
+                          : slide.media?.assetId
+                            ? t(lang, "editor.replaceImage")
+                            : t(lang, "editor.uploadImage")}
+                      </button>
+                      {slide.media ? (
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          onClick={() => updateSlide({ ...slide, media: undefined })}
+                        >
+                          <Icon name="x" size="sm" />
+                          {t(lang, "editor.removeImage")}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {imgNote ? <p className="tiny muted">{imgNote}</p> : null}
+                    {imgErr ? (
+                      <p className="tiny" style={{ color: "var(--danger)" }}>
+                        {imgErr}
+                      </p>
+                    ) : null}
+
+                    {deckAssets.length > 0 ? (
+                      <div className="blk" style={{ gap: 6 }}>
+                        <span className="tiny muted">{t(lang, "editor.imageReuse")}</span>
+                        <div className="ed-img-thumbs">
+                          {deckAssets.map((a) => (
+                            <div
+                              key={a.id}
+                              className={`ed-img-thumb${
+                                slide.media?.assetId === a.id ? " on" : ""
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                style={{
+                                  width: "100%",
+                                  height: "100%",
+                                  border: 0,
+                                  padding: 0,
+                                  background: "none",
+                                  cursor: "pointer",
+                                }}
+                                aria-label={a.id}
+                                onClick={() =>
+                                  updateSlide({
+                                    ...slide,
+                                    media: {
+                                      assetId: a.id,
+                                      alt: slide.media?.alt || slide.t || "Slide image",
+                                      caption: slide.media?.caption,
+                                      credit: a.credit ?? slide.media?.credit,
+                                      position: slide.media?.position ?? "right",
+                                      fit: slide.media?.fit ?? "cover",
+                                    },
+                                  })
+                                }
+                              >
+                                <img src={mediaUrl(a.id)} alt="" />
+                              </button>
+                              <button
+                                type="button"
+                                className="ed-img-del"
+                                aria-label={t(lang, "editor.removeImage")}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteAsset(a.id);
+                                }}
+                              >
+                                <Icon name="x" size="sm" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {slide.media ? (
+                      <>
+                        {slide.ly === "cover" || slide.ly === "split" ? (
+                          <div className="field">
+                            <span className="label">{t(lang, "editor.imagePosition")}</span>
+                            <div className="seg sm">
+                              <button
+                                type="button"
+                                className={slide.media.position === "left" ? "on" : ""}
+                                onClick={() =>
+                                  slide.media &&
+                                  updateSlide({
+                                    ...slide,
+                                    media: { ...slide.media, position: "left" },
+                                  })
+                                }
+                              >
+                                {t(lang, "editor.posLeft")}
+                              </button>
+                              <button
+                                type="button"
+                                className={
+                                  !slide.media.position || slide.media.position === "right"
+                                    ? "on"
+                                    : ""
+                                }
+                                onClick={() =>
+                                  slide.media &&
+                                  updateSlide({
+                                    ...slide,
+                                    media: { ...slide.media, position: "right" },
+                                  })
+                                }
+                              >
+                                {t(lang, "editor.posRight")}
+                              </button>
+                              {slide.ly === "cover" ? (
+                                <button
+                                  type="button"
+                                  className={slide.media.position === "cover" ? "on" : ""}
+                                  onClick={() =>
+                                    slide.media &&
+                                    updateSlide({
+                                      ...slide,
+                                      media: { ...slide.media, position: "cover" },
+                                    })
+                                  }
+                                >
+                                  {t(lang, "editor.posCover")}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {slide.media.position !== "cover" ? (
+                          <div className="field">
+                            <span className="label">{t(lang, "editor.imageFit")}</span>
+                            <div className="seg sm">
+                              <button
+                                type="button"
+                                className={
+                                  !slide.media.fit || slide.media.fit === "cover" ? "on" : ""
+                                }
+                                onClick={() =>
+                                  slide.media &&
+                                  updateSlide({
+                                    ...slide,
+                                    media: { ...slide.media, fit: "cover" },
+                                  })
+                                }
+                              >
+                                {t(lang, "editor.fitCover")}
+                              </button>
+                              <button
+                                type="button"
+                                className={slide.media.fit === "contain" ? "on" : ""}
+                                onClick={() =>
+                                  slide.media &&
+                                  updateSlide({
+                                    ...slide,
+                                    media: { ...slide.media, fit: "contain" },
+                                  })
+                                }
+                              >
+                                {t(lang, "editor.fitContain")}
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        <EditorTextField
+                          id="ed-img-alt"
+                          label={t(lang, "editor.imageAlt")}
+                          value={slide.media.alt}
+                          onChange={(v) =>
+                            slide.media &&
+                            updateSlide({ ...slide, media: { ...slide.media, alt: v } })
+                          }
+                        />
+                        <EditorTextField
+                          id="ed-img-cap"
+                          label={t(lang, "editor.imageCaption")}
+                          value={slide.media.caption ?? ""}
+                          onChange={(v) =>
+                            slide.media &&
+                            updateSlide({
+                              ...slide,
+                              media: { ...slide.media, caption: v || undefined },
+                            })
+                          }
+                        />
+                      </>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 <div
