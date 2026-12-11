@@ -20,14 +20,7 @@ import {
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { Modal } from "../components/Modal.tsx";
 import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
-import { LangSwitch } from "../components/ThemeToggle.tsx";
-import {
-  AUTH_EN_SLIDES,
-  AUTH_ID_SLIDES,
-  TEMPLATE_DESC,
-  TEMPLATE_NAMES,
-  TEMPLATE_ORDER,
-} from "../examples.ts";
+import { AUTH_EN_SLIDES, AUTH_ID_SLIDES, TEMPLATE_NAMES, TEMPLATE_ORDER } from "../examples.ts";
 import { type Lang, STRINGS, type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
@@ -94,8 +87,15 @@ function errorCodeOf(err: unknown): string {
   return "default";
 }
 
-export function jobErrorText(lang: Lang, code: string | null): string {
+export function jobErrorText(
+  lang: Lang,
+  code: string | null,
+  source: "free" | "byok" = "byok",
+): string {
   if (!code) return t(lang, "job.err.default");
+  if (code === "config" && source === "free") {
+    return t(lang, "job.err.config");
+  }
   const providerKeys = [
     "rejected",
     "billing",
@@ -291,10 +291,15 @@ function Limits({
   );
 }
 
+interface OutlineRow {
+  id: string;
+  item: OutlineItem;
+}
+
 type View = "input" | "job" | "outline" | "failed" | "done";
 
 export function NewDeckPage() {
-  const { user, lang, deckLang } = useSession();
+  const { user, authReady, lang, deckLang } = useSession();
   const [view, setView] = useState<View>("input");
   const [mode, setMode] = useState<"topic" | "notes">("notes");
   const [input, setInput] = useState("");
@@ -314,17 +319,21 @@ export function NewDeckPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [resumed, setResumed] = useState(false);
   const [showKeyModal, setShowKeyModal] = useState(false);
-  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [outlineRows, setOutlineRows] = useState<OutlineRow[]>([]);
   const [outlineMsg, setOutlineMsg] = useState<string | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const createIdem = useRef(crypto.randomUUID());
   const slidesIdem = useRef(crypto.randomUUID());
   const saveTimer = useRef<number | undefined>(undefined);
   const dirtyRef = useRef(false);
+  const outlineRef = useRef<OutlineItem[]>([]);
+  const syncedOutlineRef = useRef<DeckInfo["outline"]>(null);
+  const saveSeqRef = useRef(0);
   const dragIdx = useRef<number | null>(null);
-  const dragOverIdx = useRef<number | null>(null);
   const resumedDeckRef = useRef<string | null>(null);
   const deckRef = useRef<DeckInfo | null>(null);
   deckRef.current = deck;
+  const outline = outlineRows.map((r) => r.item);
 
   const chars = countChars(input);
   const overLimit = chars > MAX_CHARS;
@@ -423,32 +432,49 @@ export function NewDeckPage() {
     return () => window.clearInterval(timer);
   }, [activeJobId, activeJobStatus, applyDeckAndJob]);
 
-  // Sync outline editor when arriving at the outline step.
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+
+  // Sync outline editor when arriving at the outline step (never clobbering local edits after our own save).
   useEffect(() => {
-    if (view === "outline" && deck?.outline) {
-      setOutline(deck.outline.slides.map((s) => ({ ...s })));
-      dirtyRef.current = false;
+    if (view !== "outline") {
+      syncedOutlineRef.current = null;
+      return;
     }
+    if (!deck?.outline || deck.outline === syncedOutlineRef.current) return;
+    syncedOutlineRef.current = deck.outline;
+    const rows = deck.outline.slides.map((s) => ({ id: crypto.randomUUID(), item: { ...s } }));
+    outlineRef.current = rows.map((r) => r.item);
+    setOutlineRows(rows);
+    dirtyRef.current = false;
   }, [view, deck?.outline]);
 
   const saveOutlineNow = useCallback(async () => {
-    if (!deck) return;
+    const currentDeck = deckRef.current;
+    if (!currentDeck) return;
     window.clearTimeout(saveTimer.current);
+    const slides = outlineRef.current;
+    const seq = ++saveSeqRef.current;
     try {
-      const { deck: saved } = await apiPatchDeck(deck.id, { outline: { slides: outline } });
+      const { deck: saved } = await apiPatchDeck(currentDeck.id, { outline: { slides } });
+      if (seq !== saveSeqRef.current) return;
+      syncedOutlineRef.current = saved.outline ?? null;
       setDeck(saved);
-      dirtyRef.current = false;
+      if (outlineRef.current === slides) {
+        dirtyRef.current = false;
+      }
     } catch {
       /* keep the draft local; the next edit retries the save */
     }
-  }, [deck, outline]);
+  }, []);
 
   const scheduleSave = useCallback(
-    (next: OutlineItem[]) => {
-      setOutline(next);
+    (nextRows: OutlineRow[], delayMs = 500) => {
+      const slides = nextRows.map((r) => r.item);
+      outlineRef.current = slides;
+      setOutlineRows(nextRows);
       dirtyRef.current = true;
       window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => void saveOutlineNow(), 700);
+      saveTimer.current = window.setTimeout(() => void saveOutlineNow(), delayMs);
     },
     [saveOutlineNow],
   );
@@ -483,8 +509,11 @@ export function NewDeckPage() {
       setView("job");
     } catch (err) {
       const code = errorCodeOf(err);
-      setFormError(jobErrorText(lang, code));
-      if (code === "no_key" || code === "config") setShowKeyModal(true);
+      const activeSource = source === "byok" ? "byok" : "free";
+      setFormError(jobErrorText(lang, code, activeSource));
+      if (code === "no_key" || (code === "config" && activeSource === "byok")) {
+        setShowKeyModal(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -510,7 +539,7 @@ export function NewDeckPage() {
       setJob(res.job);
       setView("job");
     } catch (err) {
-      setOutlineMsg(jobErrorText(lang, errorCodeOf(err)));
+      setOutlineMsg(jobErrorText(lang, errorCodeOf(err), deck.source));
     } finally {
       setBusy(false);
     }
@@ -536,7 +565,7 @@ export function NewDeckPage() {
       setJob(res.job);
       setView("job");
     } catch (err) {
-      setOutlineMsg(jobErrorText(lang, errorCodeOf(err)));
+      setOutlineMsg(jobErrorText(lang, errorCodeOf(err), "byok"));
     } finally {
       setBusy(false);
     }
@@ -568,7 +597,7 @@ export function NewDeckPage() {
       setJob(res.job);
       setView("job");
     } catch (err) {
-      setFormError(jobErrorText(lang, errorCodeOf(err)));
+      setFormError(jobErrorText(lang, errorCodeOf(err), job.source));
       setBusy(false);
       return;
     }
@@ -581,6 +610,14 @@ export function NewDeckPage() {
       : view === "outline" || (view === "job" && job?.type === "outline")
         ? 2
         : 3;
+
+  if (!authReady) {
+    return (
+      <div className="content">
+        <p className="muted">{t(lang, "common.loading")}</p>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
@@ -622,9 +659,6 @@ export function NewDeckPage() {
               <Icon name="circle-check" /> {t(lang, "new.draftSaved")}
             </span>
           ) : null}
-          <span className="mbar" style={{ gap: 6 }}>
-            <LangSwitch />
-          </span>
         </div>
       </header>
 
@@ -859,7 +893,6 @@ export function NewDeckPage() {
                             frame
                           />
                           <b>{TEMPLATE_NAMES[id][lang]}</b>
-                          <small>{TEMPLATE_DESC[id][lang]}</small>
                         </button>
                       ))}
                     </div>
@@ -885,14 +918,14 @@ export function NewDeckPage() {
                           <small>{t(lang, "new.layoutAutoBody")}</small>
                         </span>
                       </button>
-                      <div className={`layo${layoutMode === "manual" ? " on" : ""}`}>
-                        <span className="ri" aria-hidden="true" />
+                      <div className={`layo layo-wrap${layoutMode === "manual" ? " on" : ""}`}>
                         <button
                           type="button"
-                          className="contents text-left"
+                          className="layo-btn"
                           aria-pressed={layoutMode === "manual"}
                           onClick={() => setLayoutMode("manual")}
                         >
+                          <span className="ri" aria-hidden="true" />
                           <span>
                             <b>{t(lang, "new.layoutManual")}</b>
                             <small>{t(lang, "new.layoutManualBody")}</small>
@@ -900,7 +933,7 @@ export function NewDeckPage() {
                         </button>
                         {layoutMode === "manual" ? (
                           <select
-                            className="select sm"
+                            className="select sm layo-sel"
                             aria-label={t(lang, "new.layoutTitle")}
                             value={manualLayout}
                             onChange={(e) => setManualLayout(e.target.value as SlideLayout)}
@@ -1047,19 +1080,30 @@ export function NewDeckPage() {
                 </div>
               </section>
               <section>
-                <div className="gthumbs">
-                  {job.type === "outline"
-                    ? SKELETON_KEYS.slice(0, Math.min(slideCount, 6)).map((k) => (
-                        <div
-                          key={k}
-                          className="slot sk"
-                          style={{ aspectRatio: "auto", height: 54 }}
-                        />
-                      ))
-                    : SKELETON_KEYS.slice(0, slideCount).map((k) => (
-                        <div key={k} className="slot sk" />
-                      ))}
-                </div>
+                {job.type === "outline" ? (
+                  <ol className="olist skel-olist" aria-hidden="true">
+                    {SKELETON_KEYS.slice(0, deck?.slideCount ?? slideCount).map((k, idx) => (
+                      <li
+                        key={k}
+                        className="oli skel-oli"
+                        style={{ "--td": `${idx * 0.04}s` } as React.CSSProperties}
+                      >
+                        <span className="n">{String(idx + 1).padStart(2, "0")}</span>
+                        <div className="skel-lines">
+                          <span className="sk skel-t" />
+                          <span className="sk skel-p" />
+                          <span className="sk skel-c" />
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="gthumbs">
+                    {SKELETON_KEYS.slice(0, deck?.slideCount ?? slideCount).map((k) => (
+                      <div key={k} className="slot sk" />
+                    ))}
+                  </div>
+                )}
               </section>
             </div>
           )}
@@ -1089,43 +1133,60 @@ export function NewDeckPage() {
                   </div>
                 ) : null}
                 <ol className="olist">
-                  {outline.map((item, i) => {
+                  {outlineRows.map((row, i) => {
+                    const item = row.item;
                     const isCover = i === 0;
                     const isEnd = i === n - 1;
                     const layout = outlineLayout(item, i);
                     return (
                       <li
-                        // biome-ignore lint/suspicious/noArrayIndexKey: outline rows are position-based by design
-                        key={`${i}-${item.t}`}
-                        className={`oli${dragOverIdx.current === i ? " over" : ""}`}
+                        key={row.id}
+                        className={`oli${dragOverIdx === i ? " over" : ""}`}
                         style={{ "--td": `${i * 0.05}s` } as React.CSSProperties}
                         draggable
                         onDragStart={(e) => {
+                          const target = e.target as HTMLElement | null;
+                          if (target?.closest("input, select, textarea")) {
+                            e.preventDefault();
+                            return;
+                          }
                           dragIdx.current = i;
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", String(i));
                           e.currentTarget.classList.add("drag");
                         }}
                         onDragOver={(e) => {
                           e.preventDefault();
-                          dragOverIdx.current = i;
+                          e.dataTransfer.dropEffect = "move";
+                          if (dragOverIdx !== i) setDragOverIdx(i);
+                        }}
+                        onDragLeave={(e) => {
+                          if (
+                            !e.currentTarget.contains(e.relatedTarget as Node | null) &&
+                            dragOverIdx === i
+                          ) {
+                            setDragOverIdx(null);
+                          }
                         }}
                         onDrop={(e) => {
                           e.preventDefault();
-                          const from = dragIdx.current;
+                          const raw = e.dataTransfer.getData("text/plain");
+                          const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+                          const from =
+                            dragIdx.current ?? (Number.isInteger(parsed) ? parsed : null);
                           dragIdx.current = null;
-                          dragOverIdx.current = null;
-                          if (from === null || from === i) return;
-                          const next = [...outline];
+                          setDragOverIdx(null);
+                          if (from === null || from === i || from < 0 || from >= outlineRows.length)
+                            return;
+                          const next = [...outlineRows];
                           const [moved] = next.splice(from, 1);
                           if (moved) next.splice(i, 0, moved);
-                          scheduleSave(next);
+                          scheduleSave(next, 150);
                         }}
                         onDragEnd={(e) => {
                           dragIdx.current = null;
-                          dragOverIdx.current = null;
+                          setDragOverIdx(null);
                           e.currentTarget.classList.remove("drag");
-                          for (const el of e.currentTarget.parentElement?.children ?? []) {
-                            el.classList.remove("over");
-                          }
                         }}
                       >
                         <button
@@ -1143,8 +1204,8 @@ export function NewDeckPage() {
                             value={item.t}
                             aria-label={t(lang, "outline.slideTitle")}
                             onChange={(e) => {
-                              const next = outline.map((x, xi) =>
-                                xi === i ? { ...x, t: e.target.value } : x,
+                              const next = outlineRows.map((x, xi) =>
+                                xi === i ? { ...x, item: { ...x.item, t: e.target.value } } : x,
                               );
                               scheduleSave(next);
                             }}
@@ -1154,8 +1215,10 @@ export function NewDeckPage() {
                             value={item.purpose ?? ""}
                             aria-label={t(lang, "outline.slideGoal")}
                             onChange={(e) => {
-                              const next = outline.map((x, xi) =>
-                                xi === i ? { ...x, purpose: e.target.value } : x,
+                              const next = outlineRows.map((x, xi) =>
+                                xi === i
+                                  ? { ...x, item: { ...x.item, purpose: e.target.value } }
+                                  : x,
                               );
                               scheduleSave(next);
                             }}
@@ -1175,12 +1238,18 @@ export function NewDeckPage() {
                                 value={item.ly ?? "auto"}
                                 onChange={(e) => {
                                   const v = e.target.value;
-                                  const next = outline.map((x, xi) =>
+                                  const next = outlineRows.map((x, xi) =>
                                     xi === i
-                                      ? { ...x, ly: v === "auto" ? undefined : (v as SlideLayout) }
+                                      ? {
+                                          ...x,
+                                          item: {
+                                            ...x.item,
+                                            ly: v === "auto" ? undefined : (v as SlideLayout),
+                                          },
+                                        }
                                       : x,
                                   );
-                                  scheduleSave(next);
+                                  scheduleSave(next, 150);
                                 }}
                               >
                                 <option value="auto">
@@ -1205,9 +1274,9 @@ export function NewDeckPage() {
                             disabled={i === 0}
                             onClick={() => {
                               if (i === 0) return;
-                              const next = [...outline];
+                              const next = [...outlineRows];
                               [next[i - 1], next[i]] = [next[i], next[i - 1]];
-                              scheduleSave(next);
+                              scheduleSave(next, 150);
                             }}
                           >
                             <Icon name="arrow-up" size="sm" />
@@ -1219,9 +1288,9 @@ export function NewDeckPage() {
                             disabled={i === n - 1}
                             onClick={() => {
                               if (i === n - 1) return;
-                              const next = [...outline];
+                              const next = [...outlineRows];
                               [next[i + 1], next[i]] = [next[i], next[i + 1]];
-                              scheduleSave(next);
+                              scheduleSave(next, 150);
                             }}
                           >
                             <Icon name="arrow-down" size="sm" />
@@ -1236,7 +1305,10 @@ export function NewDeckPage() {
                                 setOutlineMsg(t(lang, "outline.minSlides"));
                                 return;
                               }
-                              scheduleSave(outline.filter((_, xi) => xi !== i));
+                              scheduleSave(
+                                outlineRows.filter((_, xi) => xi !== i),
+                                150,
+                              );
                               setOutlineMsg(t(lang, "outline.removed"));
                             }}
                           >
@@ -1264,9 +1336,14 @@ export function NewDeckPage() {
                             ? "Tulis tujuan slide ini."
                             : "Describe what this slide is for.",
                       };
-                      const next = [...outline];
-                      next.splice(next.length - 1, 0, fresh);
-                      scheduleSave(next);
+                      const next = [
+                        ...outlineRows,
+                        {
+                          id: crypto.randomUUID(),
+                          item: fresh,
+                        },
+                      ];
+                      scheduleSave(next, 150);
                       setOutlineMsg(null);
                     }}
                   >
@@ -1357,7 +1434,8 @@ export function NewDeckPage() {
                 <div className="note err">
                   <Icon name="circle-alert" />
                   <div>
-                    <b>{t(lang, "job.whatHappened")}:</b> {jobErrorText(lang, job.errorCode)}
+                    <b>{t(lang, "job.whatHappened")}:</b>{" "}
+                    {jobErrorText(lang, job.errorCode, job.source)}
                   </div>
                 </div>
                 <ul className="lims">

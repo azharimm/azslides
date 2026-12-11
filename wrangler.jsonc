@@ -17,7 +17,10 @@
     "ENV": "production",
     "SELF_HOST": "false",
     "WEB_ORIGIN": "https://azslides.azharimm.com",
-    "AUTH_REDIRECT_URI": "https://azslides.azharimm.com/auth/google/callback"
+    "AUTH_REDIRECT_URI": "https://azslides.azharimm.com/auth/google/callback",
+    "FREE_PROVIDER": "openai-compatible",
+    "FREE_BASE_URL": "https://tokenharbor.ai/v1",
+    "FREE_MODEL": "deepseek-v4.1-flash:free"
   },
   "d1_databases": [
     {

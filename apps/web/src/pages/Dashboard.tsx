@@ -39,15 +39,47 @@ function ago(lang: Lang, iso: string): string {
   return new Date(iso).toLocaleDateString(lang === "id" ? "id-ID" : "en-US");
 }
 
-function mib(bytes: number, lang: Lang): string {
-  return (bytes / (1024 * 1024)).toLocaleString(lang === "id" ? "id-ID" : "en-US", {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
+function DashboardSkeleton({ label }: { label: string }) {
+  return (
+    <section aria-busy="true" aria-label={label}>
+      <span className="sr-only">{label}</span>
+      <div className="usage card usage-skel">
+        <div className="u-i">
+          <div className="u-t">
+            <span className="sk" style={{ height: 14, width: 92 }} />
+            <span className="sk" style={{ height: 14, width: 44 }} />
+          </div>
+          <div className="sk" style={{ height: 8, width: "100%", borderRadius: 999 }} />
+        </div>
+        <span className="sk" style={{ height: 32, width: 128, borderRadius: 10 }} />
+      </div>
+      <div className="dhead">
+        <span className="sk" style={{ height: 20, width: 140 }} />
+        <span className="sk" style={{ height: 32, width: 120, borderRadius: 10 }} />
+      </div>
+      <div className="dgrid">
+        {[0, 1, 2, 3].map((k) => (
+          <article key={k} className="dk dk-skel" aria-hidden="true">
+            <div className="dk-th">
+              <div className="sk dk-sk-thumb" />
+            </div>
+            <div className="dk-bd">
+              <div className="sk" style={{ height: 15, width: k % 2 === 0 ? "78%" : "64%" }} />
+              <div className="sk" style={{ height: 12, width: "44%" }} />
+              <div style={{ display: "flex", gap: 8, marginTop: 2 }}>
+                <div className="sk" style={{ height: 11, width: 56 }} />
+                <div className="sk" style={{ height: 11, width: 48 }} />
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export function DashboardPage() {
-  const { lang, user } = useSession();
+  const { lang, user, authReady } = useSession();
   const [decks, setDecks] = useState<DeckInfo[] | null>(null);
   const [quota, setQuota] = useState<DeckQuota | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(null);
@@ -106,23 +138,29 @@ export function DashboardPage() {
     );
   }, [decks, sort, query]);
 
+  if (!authReady) {
+    return (
+      <div className="content">
+        <DashboardSkeleton label={t(lang, "dashboard.loading")} />
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <div className="content">
         <p className="card pad">
           {t(lang, "settings.signInPrompt")}{" "}
-          <a href="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
+          <Link to="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
             {t(lang, "nav.signIn")} →
-          </a>
+          </Link>
         </p>
       </div>
     );
   }
 
   const deckCount = quota?.count ?? decks?.length ?? 0;
-  const storageBytes = quota?.bytes ?? 0;
   const deckPct = Math.min(100, (deckCount / 20) * 100);
-  const storageMiB = storageBytes / (1024 * 1024);
   const atLimit = deckCount >= 20;
   const hasFailedDraft =
     decks?.some((d) => d.status === "draft_outline" && d.latestJob?.status === "failed") ?? false;
@@ -269,15 +307,6 @@ export function DashboardPage() {
           <i style={{ "--p": `${deckPct}%` } as React.CSSProperties} />
         </div>
       </div>
-      <div className="u-i">
-        <div className="u-t">
-          {t(lang, "dashboard.storage")}
-          <span>{mib(storageBytes, lang)} / 100 MiB</span>
-        </div>
-        <div className={`bar${storageMiB >= 90 ? " warn" : ""}`}>
-          <i style={{ "--p": `${Math.min(100, storageMiB)}%` } as React.CSSProperties} />
-        </div>
-      </div>
       <Link className="btn sm ghost" to="/settings" search={{ tab: "usage" }}>
         {t(lang, "dashboard.usageLimits")}
         <Icon name="arrow-right" size="sm" />
@@ -314,7 +343,7 @@ export function DashboardPage() {
         <div id="banner">{banners}</div>
 
         {decks === null && !loadFailed ? (
-          <p style={{ color: "var(--ink-soft)" }}>{t(lang, "dashboard.loading")}</p>
+          <DashboardSkeleton label={t(lang, "dashboard.loading")} />
         ) : empty ? (
           <section className="empty">
             <div>

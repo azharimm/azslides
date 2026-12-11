@@ -459,11 +459,9 @@ export function DeckViewPage() {
     }
     const fresh = defaultSlideFor("bullets", slide, content.dlang);
     fresh.t = content.dlang === "id" ? "Slide baru" : "New slide";
-    const at = isLast ? slides.length - 1 : safeCur + 1;
-    const next = [...slides];
-    next.splice(at, 0, fresh);
+    const next = [...slides, fresh];
     updateContent({ ...content, slides: next });
-    setCur(at);
+    setCur(next.length - 1);
   };
 
   const duplicateSlide = () => {
@@ -471,7 +469,7 @@ export function DeckViewPage() {
       showToast(t(lang, "editor.maxSlidesErr"), { err: true });
       return;
     }
-    if (!slide || isFirst || isLast) return;
+    if (!slide || isFirst) return;
     const copy = JSON.parse(JSON.stringify(slide)) as DeckSlide;
     const next = [...slides];
     next.splice(safeCur + 1, 0, copy);
@@ -480,7 +478,7 @@ export function DeckViewPage() {
   };
 
   const deleteSlide = () => {
-    if (!slide || isFirst || isLast) return;
+    if (!slide || isFirst) return;
     if (slides.length <= 5) {
       showToast(t(lang, "outline.minSlides"), { err: true });
       return;
@@ -628,8 +626,7 @@ export function DeckViewPage() {
 
   const isLayoutAllowed = (ly: DeckSlide["ly"]) => {
     if (isFirst) return ly === "cover";
-    if (isLast) return ly === "end";
-    return ly !== "cover" && ly !== "end";
+    return ly !== "cover";
   };
 
   const customLen = Array.from(customInstruction).length;
@@ -784,7 +781,7 @@ export function DeckViewPage() {
                 onDragStart={() => setDragFrom(i)}
                 onDragOver={(e) => {
                   e.preventDefault();
-                  if (i !== 0 && i !== slides.length - 1) setDragOver(i);
+                  if (i !== 0) setDragOver(i);
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -792,17 +789,12 @@ export function DeckViewPage() {
                   setDragFrom(null);
                   setDragOver(null);
                   if (from === null || from === i) return;
-                  if (from === 0 || from === slides.length - 1) return;
-                  if (i === 0 || i === slides.length - 1) return;
+                  if (from === 0 || i === 0) return;
                   const nextSlides = [...slides];
                   const [moved] = nextSlides.splice(from, 1);
                   if (!moved) return;
                   nextSlides.splice(i, 0, moved);
-                  if (
-                    nextSlides[0]?.ly !== "cover" ||
-                    nextSlides[nextSlides.length - 1]?.ly !== "end"
-                  )
-                    return;
+                  if (nextSlides[0]?.ly !== "cover") return;
                   updateContent({ ...content, slides: nextSlides });
                   setCur(i);
                 }}

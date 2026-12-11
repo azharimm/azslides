@@ -68,6 +68,22 @@ export function mapStatusToErrorCode(status: number): ProviderErrorCode {
   return "timeout";
 }
 
+function classify400Body(body: unknown): ProviderErrorCode {
+  if (!body || typeof body !== "object") return "model";
+  const err = (body as { error?: unknown }).error;
+  const src =
+    err && typeof err === "object"
+      ? (err as Record<string, unknown>)
+      : (body as Record<string, unknown>);
+  const hint = [src.code, src.type, src.message]
+    .filter((v): v is string => typeof v === "string")
+    .join(" ")
+    .toLowerCase();
+  if (/api[_ -]?key|invalid[_ -]?key|unauthori|authenticat/.test(hint)) return "rejected";
+  if (/billing|quota|credit|balance|insufficient/.test(hint)) return "billing";
+  return "model";
+}
+
 export interface ProviderCreds {
   provider: ProviderId;
   apiKey: string;
@@ -106,8 +122,180 @@ async function timedFetch(
 }
 
 async function expectOk(res: Response): Promise<Response> {
-  if (!res.ok) throw new ProviderError(mapStatusToErrorCode(res.status));
-  return res;
+  if (res.ok) return res;
+  if (res.status === 400) {
+    const body = await res.json().catch(() => null);
+    throw new ProviderError(classify400Body(body));
+  }
+  throw new ProviderError(mapStatusToErrorCode(res.status));
+}
+
+export interface ProviderModelOption {
+  id: string;
+  label?: string;
+}
+
+const OPENAI_NON_CHAT_RE =
+  /\b(whisper|tts|dall-e|embedding|moderation|sora|realtime|transcribe|babbage|davinci|audio|search)\b/i;
+
+function dedupeModels(items: ProviderModelOption[]): ProviderModelOption[] {
+  const seen = new Set<string>();
+  const out: ProviderModelOption[] = [];
+  for (const item of items) {
+    const id = item.id.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, ...(item.label && item.label !== id ? { label: item.label } : {}) });
+  }
+  return out;
+}
+
+function parseOpenAiModelList(body: unknown): ProviderModelOption[] {
+  const raw = Array.isArray(body)
+    ? body
+    : body && typeof body === "object"
+      ? ((body as { data?: unknown; models?: unknown }).data ??
+        (body as { models?: unknown }).models ??
+        [])
+      : [];
+  if (!Array.isArray(raw)) return [];
+  const items: ProviderModelOption[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string") {
+      items.push({ id: entry });
+    } else if (entry && typeof entry === "object") {
+      const obj = entry as { id?: unknown; name?: unknown; model?: unknown; label?: unknown };
+      const id =
+        typeof obj.id === "string"
+          ? obj.id
+          : typeof obj.model === "string"
+            ? obj.model
+            : typeof obj.name === "string"
+              ? obj.name
+              : "";
+      const label = typeof obj.label === "string" ? obj.label : undefined;
+      if (id) items.push({ id, label });
+    }
+  }
+  return dedupeModels(items);
+}
+
+/** Fetch live available model IDs from the selected provider using the user's key. */
+export async function listProviderModels(
+  creds: Omit<ProviderCreds, "model">,
+  options: { fetchFn?: typeof fetch; timeoutMs?: number } = {},
+): Promise<ProviderModelOption[]> {
+  const fetchFn = options.fetchFn ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15_000;
+
+  if (creds.provider === "anthropic") {
+    const res = await timedFetch(
+      fetchFn,
+      "https://api.anthropic.com/v1/models",
+      {
+        method: "GET",
+        headers: {
+          "x-api-key": creds.apiKey,
+          "anthropic-version": "2023-06-01",
+        },
+      },
+      timeoutMs,
+    );
+    await expectOk(res);
+    const body = (await res.json().catch(() => ({}))) as {
+      data?: { id?: string; display_name?: string }[];
+    };
+    const models = dedupeModels(
+      (body.data ?? [])
+        .filter((m): m is { id: string; display_name?: string } => typeof m.id === "string")
+        .map((m) => ({ id: m.id, label: m.display_name || m.id })),
+    );
+    if (!models.length) throw new ProviderError("model", "no_models");
+    return models;
+  }
+
+  if (creds.provider === "google") {
+    const res = await timedFetch(
+      fetchFn,
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      {
+        method: "GET",
+        headers: { "x-goog-api-key": creds.apiKey },
+      },
+      timeoutMs,
+    );
+    await expectOk(res);
+    const body = (await res.json().catch(() => ({}))) as {
+      models?: {
+        name?: string;
+        displayName?: string;
+        supportedGenerationMethods?: string[];
+      }[];
+    };
+    const models = dedupeModels(
+      (body.models ?? [])
+        .filter(
+          (m): m is { name: string; displayName?: string; supportedGenerationMethods?: string[] } =>
+            typeof m.name === "string" &&
+            (!m.supportedGenerationMethods ||
+              m.supportedGenerationMethods.includes("generateContent")),
+        )
+        .map((m) => {
+          const id = m.name.replace(/^models\//, "");
+          return { id, label: m.displayName || id };
+        }),
+    );
+    if (!models.length) throw new ProviderError("model", "no_models");
+    return models;
+  }
+
+  if (creds.provider === "workers-ai" && !creds.baseUrl?.trim()) {
+    if (!creds.accountId?.trim()) throw new ProviderError("config", "account_id_required");
+    const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(creds.accountId.trim())}/ai/models/search?task=Text%20Generation`;
+    const res = await timedFetch(
+      fetchFn,
+      url,
+      {
+        method: "GET",
+        headers: { authorization: `Bearer ${creds.apiKey}` },
+      },
+      timeoutMs,
+    );
+    await expectOk(res);
+    const body = (await res.json().catch(() => ({}))) as { result?: { name?: string }[] };
+    const models = dedupeModels(
+      (body.result ?? [])
+        .filter((m): m is { name: string } => typeof m.name === "string")
+        .map((m) => ({ id: m.name })),
+    );
+    if (!models.length) throw new ProviderError("model", "no_models");
+    return models;
+  }
+
+  const base = openAiBase(creds);
+  const res = await timedFetch(
+    fetchFn,
+    `${base}/models`,
+    {
+      method: "GET",
+      headers: { authorization: `Bearer ${creds.apiKey}` },
+    },
+    timeoutMs,
+  );
+  await expectOk(res);
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    throw new ProviderError("invalid", "invalid_json");
+  }
+  let models = parseOpenAiModelList(body);
+  if (creds.provider === "openai") {
+    const filtered = models.filter((m) => !OPENAI_NON_CHAT_RE.test(m.id));
+    if (filtered.length) models = filtered;
+  }
+  if (!models.length) throw new ProviderError("model", "no_models");
+  return models;
 }
 
 function resolveModel(creds: ProviderCreds): string {
@@ -124,10 +312,18 @@ function openAiBase(creds: ProviderCreds): string {
       return "https://api.deepseek.com/v1";
     case "openai-compatible": {
       if (!creds.baseUrl?.trim()) throw new ProviderError("config", "base_url_required");
-      return creds.baseUrl.replace(/\/$/, "");
+      return creds.baseUrl
+        .trim()
+        .replace(/\/+$/, "")
+        .replace(/\/chat\/completions$/, "");
     }
     case "workers-ai": {
-      if (creds.baseUrl?.trim()) return creds.baseUrl.replace(/\/$/, "");
+      if (creds.baseUrl?.trim()) {
+        return creds.baseUrl
+          .trim()
+          .replace(/\/+$/, "")
+          .replace(/\/chat\/completions$/, "");
+      }
       if (!creds.accountId?.trim()) throw new ProviderError("config", "account_id_required");
       return `https://api.cloudflare.com/client/v4/accounts/${creds.accountId}/ai/v1`;
     }
@@ -243,9 +439,12 @@ export async function chatText(
     timeoutMs,
   );
   await expectOk(res);
-  const body = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
+  let body: { choices?: { message?: { content?: string } }[] };
+  try {
+    body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  } catch {
+    throw new ProviderError("invalid", "invalid_json");
+  }
   const text = body.choices?.[0]?.message?.content ?? "";
   if (!text) throw new ProviderError("invalid", "empty_response");
   return text;

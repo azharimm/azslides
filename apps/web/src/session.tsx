@@ -26,6 +26,7 @@ const NEXT_THEME: Record<UiTheme, UiTheme> = { light: "dark", dark: "system", sy
 
 interface SessionCtx {
   user: SessionUser | null;
+  authReady: boolean;
   lang: Lang;
   deckLang: Lang;
   theme: UiTheme;
@@ -42,6 +43,7 @@ const Ctx = createContext<SessionCtx | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [theme, setThemeState] = useState<UiTheme>(() => detectTheme());
   const [lang, setLangState] = useState<Lang>(() => detectLang());
   const [deckLang, setDeckLangState] = useState<Lang>(() => detectLang());
@@ -57,6 +59,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } catch {
       // API unreachable in static deploy: treat as signed out.
       setUser(null);
+    } finally {
+      setAuthReady(true);
     }
   }, []);
 
@@ -126,6 +130,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider
       value={{
         user,
+        authReady,
         lang,
         deckLang,
         theme,

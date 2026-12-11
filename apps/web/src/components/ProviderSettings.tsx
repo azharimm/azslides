@@ -5,6 +5,9 @@ import {
   apiActivateAiKey,
   apiForgetAiKey,
   apiGetAiKey,
+  apiListAiModels,
+  apiTestAiKey,
+  type ProviderModelOption,
 } from "../api.ts";
 import { type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
@@ -22,6 +25,51 @@ const PROVIDERS = [
 
 type ProviderId = (typeof PROVIDERS)[number]["id"];
 
+const CURATED_MODELS: Record<ProviderId, ProviderModelOption[]> = {
+  openai: [
+    { id: "gpt-4o-mini" },
+    { id: "gpt-4o" },
+    { id: "gpt-4.1-mini" },
+    { id: "gpt-4.1" },
+    { id: "o4-mini" },
+  ],
+  anthropic: [
+    { id: "claude-sonnet-4-5" },
+    { id: "claude-3-5-sonnet-latest" },
+    { id: "claude-3-5-haiku-latest" },
+  ],
+  google: [{ id: "gemini-2.5-flash" }, { id: "gemini-2.5-pro" }, { id: "gemini-2.0-flash" }],
+  deepseek: [{ id: "deepseek-chat" }, { id: "deepseek-reasoner" }],
+  "workers-ai": [
+    { id: "@cf/meta/llama-3.1-8b-instruct" },
+    { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  ],
+  "openai-compatible": [],
+};
+
+const PROVIDER_LINKS: Partial<Record<ProviderId, { keys: string; pricing: string }>> = {
+  openai: {
+    keys: "https://platform.openai.com/api-keys",
+    pricing: "https://openai.com/api/pricing/",
+  },
+  anthropic: {
+    keys: "https://console.anthropic.com/settings/keys",
+    pricing: "https://www.anthropic.com/pricing",
+  },
+  google: {
+    keys: "https://aistudio.google.com/apikey",
+    pricing: "https://ai.google.dev/pricing",
+  },
+  deepseek: {
+    keys: "https://platform.deepseek.com/api_keys",
+    pricing: "https://api-docs.deepseek.com/quick_start/pricing",
+  },
+  "workers-ai": {
+    keys: "https://dash.cloudflare.com/profile/api-tokens",
+    pricing: "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+  },
+};
+
 type KeyState =
   | "none"
   | "testing"
@@ -32,7 +80,8 @@ type KeyState =
   | "model"
   | "rate"
   | "timeout"
-  | "invalid";
+  | "invalid"
+  | "config";
 
 const PROVIDER_ALIAS: Record<string, ProviderId> = {
   openai: "openai",
@@ -47,7 +96,7 @@ const PROVIDER_ALIAS: Record<string, ProviderId> = {
   "openai-compatible": "openai-compatible",
 };
 
-const ERROR_STATES: KeyState[] = ["rejected", "billing", "model", "rate", "timeout"];
+const ERROR_STATES: KeyState[] = ["rejected", "billing", "model", "rate", "timeout", "config"];
 
 const ERR_META: Record<
   string,
@@ -79,6 +128,12 @@ const ERR_META: Record<
     title: "provider.eInvalidT",
     body: "provider.eInvalidB",
   },
+  config: {
+    tone: "warn",
+    icon: "circle-alert",
+    title: "provider.eConfigT",
+    body: "provider.eConfigB",
+  },
 };
 
 function ProviderLogo({ id }: { id: ProviderId }) {
@@ -92,12 +147,7 @@ function ProviderLogo({ id }: { id: ProviderId }) {
     );
   }
   if (id === "anthropic") {
-    return (
-      <>
-        <img className="lt" src={`${base}anthropic-wordmark-black.svg`} alt="" />
-        <img className="dk" src={`${base}anthropic-wordmark-white.svg`} alt="" />
-      </>
-    );
+    return <img src={`${base}anthropic-icon.png`} alt="" />;
   }
   if (id === "google") return <img src={`${base}gemini-star.svg`} alt="" />;
   if (id === "deepseek") return <img src={`${base}deepseek-icon.svg`} alt="" />;
@@ -124,11 +174,26 @@ export function ProviderSettings() {
   const [status, setStatus] = useState<AiKeyStatus>({ active: false });
   const [prov, setProv] = useState<ProviderId>(initialProvider);
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [modelByProv, setModelByProv] = useState<Record<string, string>>({
+    openai: CURATED_MODELS.openai[0]?.id ?? "",
+    anthropic: CURATED_MODELS.anthropic[0]?.id ?? "",
+    google: CURATED_MODELS.google[0]?.id ?? "",
+    deepseek: CURATED_MODELS.deepseek[0]?.id ?? "",
+    "workers-ai": CURATED_MODELS["workers-ai"][0]?.id ?? "",
+    "openai-compatible": "",
+  });
+  const [loadedModelsByProv, setLoadedModelsByProv] = useState<
+    Record<string, ProviderModelOption[]>
+  >({});
+  const [manualModelByProv, setManualModelByProv] = useState<Record<string, boolean>>({});
   const [showKey, setShowKey] = useState(false);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(devState === "testing");
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [testVerifiedModel, setTestVerifiedModel] = useState<string | null>(null);
+  const [replacing, setReplacing] = useState(false);
   const [errCode, setErrCode] = useState<string | null>(
     devState && [...ERROR_STATES, "invalid"].includes(devState as KeyState) ? devState : null,
   );
@@ -139,7 +204,13 @@ export function ProviderSettings() {
     try {
       const s = await apiGetAiKey();
       setStatus(s);
-      if (s.provider && !devProvider) setProv(PROVIDER_ALIAS[s.provider] ?? "openai");
+      if (s.provider && !devProvider) {
+        const pid = PROVIDER_ALIAS[s.provider] ?? "openai";
+        setProv(pid);
+        if (s.model) {
+          setModelByProv((prev) => ({ ...prev, [pid]: s.model ?? prev[pid] ?? "" }));
+        }
+      }
     } catch {
       setStatus({ active: false });
     }
@@ -159,12 +230,12 @@ export function ProviderSettings() {
   const savedProv: string | null = devActive ? prov : (status.provider ?? null);
 
   const stateFor = (p: ProviderId): KeyState => {
-    const isSaved = p === savedProv;
-    if (!isSaved && !(devActive && p === prov)) return "none";
     if (busy && p === prov) return "testing";
     if (devActive && p === prov) return devState as KeyState;
-    if (status.active && p === status.provider) return "ready";
     if (errCode && p === prov) return errCode as KeyState;
+    const isSaved = p === savedProv;
+    if (!isSaved) return "none";
+    if (status.active && p === status.provider) return "ready";
     if (status.code && p === status.provider) {
       const code = status.code;
       if (code === "expired" || code === "invalid" || ERROR_STATES.includes(code as KeyState))
@@ -176,29 +247,110 @@ export function ProviderSettings() {
   const kst = stateFor(prov);
   const errorMeta = ERR_META[kst];
   const savedCount = ["ready", "testing", ...ERROR_STATES].includes(kst) ? 1 : 0;
+  const provLabel = PROVIDERS.find((p) => p.id === prov)?.label ?? "";
+  const provLinks = PROVIDER_LINKS[prov];
+  const currentModel = modelByProv[prov] ?? "";
+  const modelOptions = loadedModelsByProv[prov] ?? CURATED_MODELS[prov];
+  const isManualModel = Boolean(manualModelByProv[prov]);
+
+  const setCurrentModel = (next: string) => {
+    setModelByProv((prev) => ({ ...prev, [prov]: next }));
+    setTestVerifiedModel(null);
+    if (errCode === "model" || errCode === "config") setErrCode(null);
+  };
 
   const payload = (): AiKeyPayload => ({
     provider: prov,
-    apiKey,
-    model: model.trim() || undefined,
+    apiKey: apiKey.trim(),
+    model: currentModel.trim() || undefined,
     baseUrl: prov === "openai-compatible" ? baseUrl.trim() || undefined : undefined,
+    accountId: prov === "workers-ai" ? accountId.trim() || undefined : undefined,
   });
 
-  const activate = async () => {
-    if (!apiKey) {
+  const validateFields = (opts: { requireModel: boolean; requireAck: boolean }): boolean => {
+    if (!apiKey.trim()) {
       setToast(t(lang, "provider.needKey"));
-      return;
+      setErrCode("rejected");
+      return false;
     }
-    if (!ack) {
+    if (prov === "openai-compatible" && !baseUrl.trim()) {
+      setToast(t(lang, "provider.needBaseUrl"));
+      setErrCode("config");
+      return false;
+    }
+    if (prov === "workers-ai" && !accountId.trim()) {
+      setToast(t(lang, "provider.needAccountId"));
+      setErrCode("config");
+      return false;
+    }
+    if (opts.requireModel && !currentModel.trim()) {
+      setToast(t(lang, "provider.needModel"));
+      setErrCode("model");
+      return false;
+    }
+    if (opts.requireAck && !ack) {
       setToast(t(lang, "provider.needAck"));
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const loadModels = async () => {
+    if (!validateFields({ requireModel: false, requireAck: false })) return;
+    setLoadingModels(true);
+    setErrCode(null);
+    setTestVerifiedModel(null);
+    try {
+      const { models } = await apiListAiModels({
+        provider: prov,
+        apiKey: apiKey.trim(),
+        baseUrl: prov === "openai-compatible" ? baseUrl.trim() || undefined : undefined,
+        accountId: prov === "workers-ai" ? accountId.trim() || undefined : undefined,
+      });
+      setLoadedModelsByProv((prev) => ({ ...prev, [prov]: models }));
+      setManualModelByProv((prev) => ({ ...prev, [prov]: false }));
+      if (models.length > 0 && !models.some((m) => m.id === currentModel)) {
+        setModelByProv((prev) => ({ ...prev, [prov]: models[0]?.id ?? "" }));
+      }
+      setToast(t(lang, "provider.modelsLoadedToast", { n: models.length }));
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? "timeout";
+      setErrCode(code);
+      if (prov === "openai-compatible" && code === "model") {
+        setManualModelByProv((prev) => ({ ...prev, [prov]: true }));
+      }
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
+  const testConnection = async () => {
+    if (!validateFields({ requireModel: true, requireAck: false })) return;
     setBusy(true);
     setErrCode(null);
+    setTestVerifiedModel(null);
+    try {
+      const res = await apiTestAiKey(payload());
+      setTestVerifiedModel(res.model ?? currentModel.trim());
+      setToast(t(lang, "provider.testOk"));
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? "timeout";
+      setErrCode(code);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activate = async () => {
+    if (!validateFields({ requireModel: true, requireAck: true })) return;
+    setBusy(true);
+    setErrCode(null);
+    setTestVerifiedModel(null);
     try {
       const s = await apiActivateAiKey(payload());
       setStatus(s);
       setApiKey("");
+      setReplacing(false);
       setToast(t(lang, "provider.activatedToast"));
     } catch (e) {
       const code = (e as { code?: string })?.code ?? "timeout";
@@ -211,8 +363,10 @@ export function ProviderSettings() {
   const forget = async () => {
     await apiForgetAiKey().catch(() => {});
     setShowForget(false);
+    setReplacing(false);
     setApiKey("");
     setErrCode(null);
+    setTestVerifiedModel(null);
     setToast(t(lang, "provider.forgotToast"));
     await refresh();
   };
@@ -228,7 +382,15 @@ export function ProviderSettings() {
 
   const readyPanel = () => (
     <section className="card kform">
-      <h2>{PROVIDERS.find((p) => p.id === prov)?.label}</h2>
+      <div className="kform-hd">
+        <div className="kform-title">
+          <h2>{provLabel}</h2>
+          <span className="badge ok">
+            <span className="dot" />
+            {t(lang, "provider.active")}
+          </span>
+        </div>
+      </div>
       <div className="ready">
         <div className="rt">
           <span className="m-ico ok">
@@ -238,10 +400,6 @@ export function ProviderSettings() {
             <b>{t(lang, "provider.activeTitle")}</b>
             <div className="small muted">{t(lang, "provider.activeBody")}</div>
           </div>
-          <span className="badge ok rst">
-            <span className="dot" />
-            {t(lang, "provider.active")}
-          </span>
         </div>
         <ul className="klife">
           <li>
@@ -262,16 +420,26 @@ export function ProviderSettings() {
       </div>
       <div className="fld">
         <span className="label">{t(lang, "provider.modelLabel")}</span>
-        <select className="field" disabled>
-          <option>{t(lang, "provider.modelOption")}</option>
-        </select>
+        <input
+          className="field mono"
+          readOnly
+          value={status.model || currentModel || t(lang, "provider.modelOption")}
+        />
       </div>
       <div className="kact">
         <button type="button" className="btn danger" onClick={() => setShowForget(true)}>
           <Icon name="trash-2" size="sm" />
           {t(lang, "provider.forget")}
         </button>
-        <button type="button" className="btn" onClick={() => void refresh()}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            setErrCode(null);
+            setTestVerifiedModel(null);
+            setReplacing(true);
+          }}
+        >
           <Icon name="refresh-cw" size="sm" />
           {t(lang, "provider.replace")}
         </button>
@@ -279,21 +447,40 @@ export function ProviderSettings() {
     </section>
   );
 
+  const selectPlaceholder = (): string => {
+    if (!apiKey.trim()) return t(lang, "provider.pasteKeyFirst");
+    if (prov === "openai-compatible" && !baseUrl.trim()) return t(lang, "provider.needBaseUrl");
+    if (prov === "workers-ai" && !accountId.trim()) return t(lang, "provider.needAccountId");
+    return t(lang, "provider.clickLoadModels");
+  };
+
+  const activeBadge = statusText(kst);
+
   const connectPanel = () => (
     <section className="card kform">
       <div className="kform-hd">
-        <h2>
-          {t(lang, "provider.connect")}
-          {PROVIDERS.find((p) => p.id === prov)?.label}
-        </h2>
-        <button
-          type="button"
-          className="lnk small"
-          style={{ color: "var(--accent)", fontWeight: 700, textDecoration: "none" }}
-        >
-          {t(lang, "provider.whereKey")} <Icon name="external-link" size="sm" />
-        </button>
+        <div className="kform-title">
+          <h2>{provLabel}</h2>
+          <span className={`badge ${activeBadge.cls}`}>
+            <span className="dot" />
+            {t(lang, activeBadge.key)}
+          </span>
+        </div>
+        {provLinks ? (
+          <a
+            href={provLinks.keys}
+            target="_blank"
+            rel="noreferrer"
+            className="lnk small"
+            style={{ color: "var(--accent)", fontWeight: 700, textDecoration: "none" }}
+          >
+            {t(lang, "provider.whereKey")} <Icon name="external-link" size="sm" />
+          </a>
+        ) : null}
       </div>
+
+      <hr className="ksep" />
+
       {kst === "expired" ? (
         <div className="note warn">
           <Icon name="timer-off" />
@@ -306,121 +493,229 @@ export function ProviderSettings() {
         <div className={`note ${errorMeta.tone}`}>
           <Icon name={errorMeta.icon} />
           <div>
-            <b>{t(lang, errorMeta.title)}</b>{" "}
-            {t(lang, errorMeta.body).replace(
-              "OpenAI",
-              PROVIDERS.find((p) => p.id === prov)?.label ?? "",
-            )}
+            <b>{t(lang, errorMeta.title)}</b> {t(lang, errorMeta.body).replace("OpenAI", provLabel)}
           </div>
         </div>
       ) : null}
-      {prov === "openai-compatible" ? (
-        <div className="cfields">
-          <div className="fld">
-            <label className="label" htmlFor="base">
-              {t(lang, "provider.baseUrlLabel")}
-            </label>
-            <input
-              id="base"
-              className="field mono"
-              type="url"
-              placeholder="https://api.example.com/v1"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-            />
-            <span className="hint">{t(lang, "provider.baseUrlHint")}</span>
-          </div>
-          <div className="fld">
-            <label className="label" htmlFor="cmodel">
-              {t(lang, "provider.modelName")}
-            </label>
-            <input
-              id="cmodel"
-              className="field mono"
-              placeholder={t(lang, "provider.modelNamePlaceholder")}
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
+      {testVerifiedModel ? (
+        <div className="note ok">
+          <Icon name="circle-check" />
+          <div>
+            <b>{t(lang, "provider.testConnOkTitle")}</b>{" "}
+            {t(lang, "provider.testConnOkBody", { model: testVerifiedModel })}
           </div>
         </div>
       ) : null}
-      <div className="fld">
-        <label className="label" htmlFor="model">
-          {t(lang, "provider.modelLabel")}
-        </label>
-        <select className="field" id="model">
-          <option>{t(lang, "provider.modelOption")}</option>
-        </select>
-        <span className="hint">{t(lang, "provider.modelHint")}</span>
-      </div>
+
+      {/* 1. API key */}
       <div className="fld">
         <label className="label" htmlFor="key">
-          {t(lang, "provider.keyLabel")}
+          {t(lang, "provider.keyLabelFor", { provider: provLabel })}
         </label>
-        <div className="inwrap">
+        <div className="krow">
           <input
             id="key"
             className={`field mono${kst === "rejected" ? " err" : ""}`}
             type={showKey ? "text" : "password"}
             autoComplete="off"
             spellCheck={false}
-            placeholder={t(lang, "provider.keyPlaceholder", {
-              provider: PROVIDERS.find((p) => p.id === prov)?.label ?? "",
-            })}
+            placeholder={
+              prov === "openai" || prov === "openai-compatible"
+                ? "sk-..."
+                : t(lang, "provider.keyPlaceholder", { provider: provLabel })
+            }
             value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            onChange={(e) => {
+              setApiKey(e.target.value);
+              setTestVerifiedModel(null);
+              if (errCode === "rejected") setErrCode(null);
+            }}
           />
           <button
             type="button"
-            className="in-btn"
-            aria-label={t(lang, "provider.showKey")}
+            className="btn icon krow-icon"
+            aria-label={t(lang, showKey ? "provider.hide" : "provider.show")}
+            title={t(lang, showKey ? "provider.hide" : "provider.show")}
             onClick={() => setShowKey((v) => !v)}
           >
             <Icon name={showKey ? "eye-off" : "eye"} />
           </button>
         </div>
-        <span className="hint">
-          {t(lang, "provider.keyHint", {
-            provider: PROVIDERS.find((p) => p.id === prov)?.label ?? "",
-          })}
-        </span>
+        <span className="hint">{t(lang, "provider.keyLoadHint")}</span>
       </div>
+
+      {/* 2. Base API URL / Cloudflare Account ID */}
+      {prov === "openai-compatible" ? (
+        <div className="kbox">
+          <div className="fld">
+            <label className="label" htmlFor="base">
+              {t(lang, "provider.baseApiUrlLabel")}
+            </label>
+            <input
+              id="base"
+              className={`field mono${kst === "config" && !baseUrl.trim() ? " err" : ""}`}
+              type="url"
+              placeholder={t(lang, "provider.baseApiUrlPlaceholder")}
+              value={baseUrl}
+              onChange={(e) => {
+                setBaseUrl(e.target.value);
+                setTestVerifiedModel(null);
+                if (errCode === "config") setErrCode(null);
+              }}
+            />
+            <span className="hint">{t(lang, "provider.baseApiUrlHint")}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {prov === "workers-ai" ? (
+        <div className="kbox">
+          <div className="fld">
+            <label className="label" htmlFor="accountId">
+              {t(lang, "provider.accountLabel")}
+            </label>
+            <input
+              id="accountId"
+              className={`field mono${kst === "config" && !accountId.trim() ? " err" : ""}`}
+              placeholder={t(lang, "provider.accountIdPlaceholder")}
+              value={accountId}
+              onChange={(e) => {
+                setAccountId(e.target.value);
+                setTestVerifiedModel(null);
+                if (errCode === "config") setErrCode(null);
+              }}
+            />
+            <span className="hint">{t(lang, "provider.accountIdHint")}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 3. Model */}
+      <div className="fld">
+        <label className="label" htmlFor="model">
+          {t(lang, "provider.modelLabel")}
+        </label>
+        <div className="krow">
+          <select
+            className={`field${kst === "model" ? " err" : ""}`}
+            id="model"
+            value={isManualModel ? "__custom__" : currentModel}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === "__custom__") {
+                setManualModelByProv((prev) => ({ ...prev, [prov]: true }));
+                setTestVerifiedModel(null);
+              } else {
+                setManualModelByProv((prev) => ({ ...prev, [prov]: false }));
+                setCurrentModel(val);
+              }
+            }}
+          >
+            {modelOptions.length === 0 ? (
+              <option value="">{selectPlaceholder()}</option>
+            ) : !currentModel && !isManualModel ? (
+              <option value="">{t(lang, "provider.selectModel")}</option>
+            ) : null}
+            {modelOptions.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id}
+              </option>
+            ))}
+            <option value="__custom__">{t(lang, "provider.customModelOption")}</option>
+          </select>
+          <button
+            type="button"
+            className={`btn krow-btn${loadingModels ? " busy" : ""}`}
+            disabled={loadingModels || busy}
+            onClick={() => void loadModels()}
+          >
+            {loadingModels ? (
+              <>
+                <Icon name="loader-circle" className="spin" size="sm" />
+                {t(lang, "provider.loadingModels")}
+              </>
+            ) : (
+              t(lang, "provider.loadModels")
+            )}
+          </button>
+        </div>
+        {isManualModel ? (
+          <input
+            id="cmodel"
+            className={`field mono${kst === "model" && !currentModel.trim() ? " err" : ""}`}
+            placeholder={t(lang, "provider.modelNamePlaceholder")}
+            value={currentModel}
+            onChange={(e) => setCurrentModel(e.target.value)}
+          />
+        ) : null}
+        <span className="hint">{t(lang, "provider.selectModelHint")}</span>
+      </div>
+
       <label className="check small">
         <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />{" "}
-        {t(lang, "provider.ack", { provider: PROVIDERS.find((p) => p.id === prov)?.label ?? "" })}
+        {t(lang, "provider.ack", { provider: provLabel })}
       </label>
-      <div className="kact">
-        <button
-          type="button"
-          className="btn primary"
-          disabled={busy}
-          onClick={() => void activate()}
-        >
-          {busy ? (
-            <>
-              <Icon name="loader-circle" className="spin" />
-              {t(lang, "provider.testing")}
-            </>
-          ) : (
-            <>
-              <Icon name="shield-check" size="sm" />
-              {t(lang, "provider.testActivate")}
-            </>
-          )}
-        </button>
-        <button
-          type="button"
-          className="lnk small"
-          style={{ color: "var(--ink-soft)", fontWeight: 600 }}
-        >
-          {t(lang, "provider.officialPricing")} <Icon name="external-link" size="sm" />
-        </button>
+
+      <hr className="ksep" />
+
+      <div className="kform-ft">
+        <div className="kform-lock tiny muted">
+          <Icon name="lock" size="sm" />
+          <span>{t(lang, "provider.lockNote")}</span>
+        </div>
+        <div className="kact kact-end">
+          {replacing ? (
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={busy}
+              onClick={() => {
+                setReplacing(false);
+                setErrCode(null);
+              }}
+            >
+              {t(lang, "provider.cancelReplace")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`btn${busy ? " busy" : ""}`}
+            disabled={busy || loadingModels}
+            onClick={() => void testConnection()}
+          >
+            {t(lang, "provider.testConn")}
+          </button>
+          <button
+            type="button"
+            className={`btn primary${busy ? " busy" : ""}`}
+            disabled={busy || loadingModels}
+            onClick={() => void activate()}
+          >
+            {busy ? (
+              <>
+                <Icon name="loader-circle" className="spin" size="sm" />
+                {t(lang, "provider.testing")}
+              </>
+            ) : (
+              t(lang, "provider.saveActivate")
+            )}
+          </button>
+        </div>
       </div>
-      <p className="tiny muted">
-        {t(lang, "provider.testNote", {
-          provider: PROVIDERS.find((p) => p.id === prov)?.label ?? "",
-        })}
-      </p>
+
+      {provLinks ? (
+        <div className="kform-sub">
+          <a
+            href={provLinks.pricing}
+            target="_blank"
+            rel="noreferrer"
+            className="lnk small"
+            style={{ color: "var(--ink-soft)", fontWeight: 600 }}
+          >
+            {t(lang, "provider.officialPricing")} <Icon name="external-link" size="sm" />
+          </a>
+        </div>
+      ) : null}
     </section>
   );
 
@@ -448,13 +743,15 @@ export function ProviderSettings() {
                   onClick={() => {
                     setProv(p.id);
                     setErrCode(null);
+                    setTestVerifiedModel(null);
+                    setReplacing(false);
                   }}
                 >
                   <span className={`plogo ${p.cls}`}>
                     <ProviderLogo id={p.id} />
                   </span>
                   <span className="pn">
-                    <b className={p.id === "anthropic" ? "sr" : undefined}>{p.label}</b>
+                    <b>{p.label}</b>
                     <span className={`pst ${st.cls}`}>
                       <span className="dot" />
                       {t(lang, st.key)}
@@ -468,7 +765,7 @@ export function ProviderSettings() {
         </section>
       </div>
       <div style={{ display: "grid", gap: 16 }}>
-        {kst === "ready" ? readyPanel() : connectPanel()}
+        {kst === "ready" && !replacing ? readyPanel() : connectPanel()}
       </div>
       <aside className="card flowbox">
         <h3>

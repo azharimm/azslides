@@ -1,5 +1,5 @@
-import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { apiDeleteAccount, apiLogout, apiLogoutAll } from "../api.ts";
 import { AppTopbar } from "../components/AppTopbar.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
@@ -7,7 +7,7 @@ import { Modal } from "../components/Modal.tsx";
 import { ProviderSettings } from "../components/ProviderSettings.tsx";
 import { UsagePanel } from "../components/UsagePanel.tsx";
 import { type Lang, type StringKey, t } from "../i18n.ts";
-import { useSession } from "../session.tsx";
+import { type UiTheme, useSession } from "../session.tsx";
 
 type Tab = "provider" | "usage" | "account" | "privacy";
 
@@ -28,28 +28,43 @@ const RETENTION: { label: StringKey; value: StringKey }[] = [
   { label: "settings.ret7", value: "settings.ret7v" },
 ];
 
+function parseTab(searchStr: string): Tab {
+  const tabParam = new URLSearchParams(searchStr).get("tab");
+  return tabParam === "provider" || tabParam === "usage" || tabParam === "privacy"
+    ? tabParam
+    : "account";
+}
+
 export function SettingsPage() {
-  const { lang, setLang, user, setUser } = useSession();
+  const { lang, setLang, theme, setTheme, user, authReady, setUser } = useSession();
   const navigate = useNavigate();
-  const tabParam = new URLSearchParams(window.location.search).get("tab");
-  const initialTab: Tab =
-    tabParam === "provider" || tabParam === "usage" || tabParam === "privacy"
-      ? tabParam
-      : "account";
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const searchStr = useLocation({ select: (l) => l.searchStr });
+  const [tab, setTab] = useState<Tab>(() => parseTab(searchStr));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const confirmWord = lang === "id" ? "HAPUS" : "DELETE";
+
+  useEffect(() => {
+    setTab(parseTab(searchStr));
+  }, [searchStr]);
+
+  if (!authReady) {
+    return (
+      <div className="content">
+        <p className="muted">{t(lang, "common.loading")}</p>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
       <div className="content">
         <p className="card pad">
           {t(lang, "settings.signInPrompt")}{" "}
-          <a href="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
+          <Link to="/auth" className="font-bold" style={{ color: "var(--accent-ink)" }}>
             {t(lang, "nav.signIn")} →
-          </a>
+          </Link>
         </p>
       </div>
     );
@@ -91,6 +106,18 @@ export function SettingsPage() {
     </button>
   );
 
+  const themeBtn = (value: UiTheme, icon: IconName, label: string) => (
+    <button
+      type="button"
+      className={theme === value ? "on" : ""}
+      aria-pressed={theme === value}
+      onClick={() => setTheme(value)}
+    >
+      <Icon name={icon} size="sm" />
+      {label}
+    </button>
+  );
+
   const accountPane = (
     <>
       <section className="card acc">
@@ -118,6 +145,24 @@ export function SettingsPage() {
             </div>
             <div className="tiny muted" style={{ marginTop: 6 }}>
               {t(lang, "settings.langNote")}
+            </div>
+          </div>
+          <span />
+        </div>
+
+        <div className="arow">
+          <div className="k">
+            {t(lang, "settings.theme")}
+            <small>{t(lang, "settings.themeSub")}</small>
+          </div>
+          <div>
+            <div className="seg" id="uiTheme">
+              {themeBtn("light", "sun", t(lang, "nav.themeLight"))}
+              {themeBtn("dark", "moon", t(lang, "nav.themeDark"))}
+              {themeBtn("system", "sun-moon", t(lang, "nav.themeSystem"))}
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>
+              {t(lang, "settings.themeNote")}
             </div>
           </div>
           <span />

@@ -5,6 +5,7 @@ import { type ByokContext, deleteByok, loadByok, saveByok, touchByok } from "./b
 import { isSelfHost } from "./job-service.ts";
 import { getKv } from "./kv.ts";
 import {
+  listProviderModels,
   PROVIDER_IDS,
   type ProviderCreds,
   ProviderError,
@@ -39,7 +40,10 @@ function errorStatus(code: ProviderErrorCode): 400 | 429 | 502 | 504 {
   }
 }
 
-function parseCreds(body: Record<string, unknown>): ProviderCreds | { error: ProviderErrorCode } {
+function parseCreds(
+  body: Record<string, unknown>,
+  opts: { requireModel?: boolean } = {},
+): ProviderCreds | { error: ProviderErrorCode } {
   const provider = body.provider as ProviderId;
   if (!PROVIDER_IDS.includes(provider)) return { error: "config" };
   const apiKey = typeof body.apiKey === "string" ? body.apiKey : "";
@@ -57,8 +61,18 @@ function parseCreds(body: Record<string, unknown>): ProviderCreds | { error: Pro
   };
   const meta = providerMeta(provider);
   if (meta.requiresBaseUrl && !creds.baseUrl) return { error: "config" };
+  if (creds.baseUrl) {
+    try {
+      const parsedUrl = new URL(creds.baseUrl);
+      if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+        return { error: "config" };
+      }
+    } catch {
+      return { error: "config" };
+    }
+  }
   if (meta.requiresAccountId && !creds.accountId && !creds.baseUrl) return { error: "config" };
-  if (!creds.model && !meta.defaultModel) return { error: "model" };
+  if (opts.requireModel !== false && !creds.model && !meta.defaultModel) return { error: "model" };
   return creds;
 }
 
@@ -87,6 +101,28 @@ export function registerAiRoutes(
     const ctx = byokCtx(c);
     return ctx;
   };
+
+  app.post("/ai-key/models", async (c) => {
+    const ctx = requireCtx(c);
+    if (!ctx) return c.json({ code: "unauthorized" }, 401);
+    const { kv } = resolve(c);
+    const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
+    const allowed =
+      (await checkRateLimit(kv, `rl:aikey-models-user:${ctx.userId}`, 20)) &&
+      (await checkRateLimit(kv, `rl:aikey-ip:${ip}`, 40));
+    if (!allowed) return c.json({ code: "rate" }, 429);
+
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const parsed = parseCreds(body, { requireModel: false });
+    if ("error" in parsed) return c.json({ code: parsed.error }, errorStatus(parsed.error));
+    try {
+      const models = await listProviderModels(parsed, { fetchFn: resolve(c).fetchFn });
+      return c.json({ models });
+    } catch (e) {
+      const code = e instanceof ProviderError ? e.code : "timeout";
+      return c.json({ code }, errorStatus(code));
+    }
+  });
 
   app.post("/ai-key/test", async (c) => {
     const ctx = requireCtx(c);

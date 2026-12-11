@@ -88,8 +88,8 @@ function webOrigin(env: ApiEnv): string {
   return env.WEB_ORIGIN ?? "http://localhost:5173";
 }
 
-function redirectToAuth(env: ApiEnv, state: string): Response {
-  return Response.redirect(`${webOrigin(env)}/auth?state=${state}`, 302);
+function redirectToAuth(c: ApiContext, env: ApiEnv, state: string): Response {
+  return c.redirect(`${webOrigin(env)}/auth?state=${state}`, 302);
 }
 
 const LANGS: UiLang[] = ["en", "id"];
@@ -159,23 +159,27 @@ export function createApp(options: AppOptions = {}) {
     if (!cfg) return c.json({ code: "auth_not_configured" }, 503);
     const code = c.req.query("code");
     const state = c.req.query("state");
+    const oauthError = c.req.query("error");
     const expectedState = getCookie(c, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: "/auth" });
+    if (oauthError === "access_denied") {
+      return redirectToAuth(c, env, "cancelled");
+    }
     if (!code || !state || !expectedState || state !== expectedState) {
-      return redirectToAuth(env, "error");
+      return redirectToAuth(c, env, "error");
     }
     let info: GoogleUserInfo;
     try {
       info = await exchangeCodeForUser(cfg, code, options.googleFetch ?? fetch);
     } catch {
-      return redirectToAuth(env, "error");
+      return redirectToAuth(c, env, "error");
     }
     const store = c.get("store");
     let user = await store.findUserByGoogleSub(info.sub);
     const isNew = !user;
     // Self-host: the first account is the workspace owner; no public registration after.
     if (!user && selfHostOf(env) && (await store.countUsers()) > 0) {
-      return redirectToAuth(env, "blocked");
+      return redirectToAuth(c, env, "blocked");
     }
     if (!user) {
       user = await store.createUser({
@@ -188,10 +192,10 @@ export function createApp(options: AppOptions = {}) {
         onboardingDone: false,
       });
     }
-    if (user.status === "blocked") return redirectToAuth(env, "blocked");
+    if (user.status === "blocked") return redirectToAuth(c, env, "blocked");
     await issueSession(c, store, user, env);
     const target = isNew || !user.onboardingDone ? "/onboarding" : "/dashboard";
-    return Response.redirect(`${webOrigin(env)}${target}`, 302);
+    return c.redirect(`${webOrigin(env)}${target}`, 302);
   });
 
   // ---- Dev-only login (local/test; disabled unless explicitly enabled) ---

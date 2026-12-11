@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { InMemoryAiStore } from "../src/ai-store.ts";
 import { createApp } from "../src/auth.ts";
 import { InMemoryDeckStore } from "../src/decks-store.ts";
-import { type JobMessage, processJob, resolveJobDeps } from "../src/job-service.ts";
+import {
+  type JobMessage,
+  processJob,
+  resolveJobDeps,
+  sponsorCredsFromEnv,
+} from "../src/job-service.ts";
 import { InMemoryKv } from "../src/kv.ts";
 import type { ProviderCreds } from "../src/providers.ts";
 import { InMemoryStore } from "../src/store.ts";
@@ -779,5 +784,32 @@ describe("editor + AI revise (Phase 5)", () => {
     const raw = new TextDecoder().decode(bytes);
     expect(raw).toContain("GoldenEditedTitle");
     expect(raw).toContain("golden edited notes");
+  });
+
+  test("sponsorCredsFromEnv defaults Token Harbor baseUrl when TOKEN_HARBOR_API_KEY is set", () => {
+    expect(sponsorCredsFromEnv({})).toBeNull();
+    expect(
+      sponsorCredsFromEnv({
+        TOKEN_HARBOR_API_KEY: "thk_test",
+      }),
+    ).toEqual({
+      provider: "openai-compatible",
+      apiKey: "thk_test",
+      model: "deepseek-v4.1-flash:free",
+      baseUrl: "https://tokenharbor.ai/v1",
+      accountId: undefined,
+    });
+    expect(
+      sponsorCredsFromEnv({
+        TOKEN_HARBOR_API_KEY: "thk_test",
+        FREE_MODEL: "gpt-6-luna",
+      }),
+    ).toEqual({
+      provider: "openai-compatible",
+      apiKey: "thk_test",
+      model: "gpt-6-luna",
+      baseUrl: "https://tokenharbor.ai/v1",
+      accountId: undefined,
+    });
   });
 });

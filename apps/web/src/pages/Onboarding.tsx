@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { apiPatchSettings } from "../api.ts";
 import { Icon } from "../components/Icon.tsx";
 import { SlidePreview } from "../components/SlidePreview.tsx";
@@ -10,7 +10,7 @@ import { useSession } from "../session.tsx";
 type AiChoice = "free" | "key";
 
 export function OnboardingPage() {
-  const { lang, setLang, deckLang, setDeckLang, user, setUser } = useSession();
+  const { lang, setLang, deckLang, setDeckLang, user, authReady, setUser } = useSession();
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [ai, setAi] = useState<AiChoice>("free");
@@ -18,8 +18,14 @@ export function OnboardingPage() {
 
   const browserL: Lang = (navigator.language || "en").toLowerCase().startsWith("id") ? "id" : "en";
 
-  const persist = async (done: boolean) => {
-    if (!user) return;
+  useEffect(() => {
+    if (authReady && !user) {
+      void navigate({ to: "/auth", replace: true });
+    }
+  }, [authReady, user, navigate]);
+
+  const persist = async (done: boolean): Promise<boolean> => {
+    if (!user) return false;
     try {
       const { user: updated } = await apiPatchSettings({
         uiLang: lang,
@@ -27,8 +33,15 @@ export function OnboardingPage() {
         onboardingDone: done,
       });
       setUser(updated);
-    } catch {
-      // Local-only prefs are already saved; finish navigation regardless.
+      return true;
+    } catch (err) {
+      if (err && typeof err === "object" && "status" in err && err.status === 401) {
+        setUser(null);
+        await navigate({ to: "/auth", replace: true });
+        return false;
+      }
+      // Local-only prefs are already saved; finish navigation on transient non-auth errors.
+      return true;
     }
   };
 
@@ -40,20 +53,41 @@ export function OnboardingPage() {
 
   const next = async () => {
     if (step < 3) {
-      await persist(false);
+      const ok = await persist(false);
+      if (!ok) return;
       setStep(step + 1);
       return;
     }
     setBusy(true);
-    await persist(true);
-    await navigate({ to: ai === "key" ? "/settings" : "/new" });
+    const ok = await persist(true);
+    if (!ok) {
+      setBusy(false);
+      return;
+    }
+    await navigate(
+      ai === "key" ? { to: "/settings", search: { tab: "provider" } } : { to: "/new" },
+    );
   };
 
   const skip = async () => {
     setBusy(true);
-    await persist(true);
+    const ok = await persist(true);
+    if (!ok) {
+      setBusy(false);
+      return;
+    }
     await navigate({ to: "/dashboard" });
   };
+
+  if (!authReady || !user) {
+    return (
+      <main className="ob" id="main">
+        <div className="ob-card card" id="ob" aria-live="polite">
+          <p className="muted">{t(lang, "common.loading")}</p>
+        </div>
+      </main>
+    );
+  }
 
   const steps = (
     <div className="steps">

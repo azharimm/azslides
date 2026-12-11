@@ -14,7 +14,11 @@ export interface SessionUser {
 
 async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: "include", ...init });
-  if (!res.ok) throw new Error(`${path} -> ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(`${path} -> ${res.status}`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
   return (await res.json()) as T;
 }
 
@@ -92,9 +96,20 @@ async function aiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
+export interface ProviderModelOption {
+  id: string;
+  label?: string;
+}
+
 export const apiGetAiKey = () => aiFetch<AiKeyStatus>("/ai-key");
+export const apiListAiModels = (payload: Omit<AiKeyPayload, "model">) =>
+  aiFetch<{ models: ProviderModelOption[] }>("/ai-key/models", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 export const apiTestAiKey = (payload: AiKeyPayload) =>
-  aiFetch<{ ok: boolean }>("/ai-key/test", {
+  aiFetch<{ ok: boolean; provider?: string; model?: string }>("/ai-key/test", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),

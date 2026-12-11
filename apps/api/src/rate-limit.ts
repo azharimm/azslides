@@ -29,7 +29,7 @@ export async function checkRateLimit(
   if (rec.resetAt <= now) rec = { count: 0, resetAt: now + windowSec * 1000 };
   if (rec.count >= limit) return false;
   rec.count += 1;
-  const ttl = Math.max(1, Math.ceil((rec.resetAt - now) / 1000));
+  const ttl = Math.max(60, Math.ceil((rec.resetAt - now) / 1000));
   await kv.put(key, JSON.stringify(rec), { expirationTtl: ttl });
   return true;
 }

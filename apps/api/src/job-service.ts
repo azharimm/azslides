@@ -46,11 +46,15 @@ export function sponsorCredsFromEnv(env: ApiEnv | undefined): ProviderCreds | nu
   const provider = (PROVIDER_IDS as readonly string[]).includes(env.FREE_PROVIDER ?? "")
     ? ((env.FREE_PROVIDER ?? "openai-compatible") as ProviderId)
     : "openai-compatible";
+  const isTokenHarbor =
+    !env.FREE_API_KEY && Boolean(env.TOKEN_HARBOR_API_KEY) && provider === "openai-compatible";
+  const defaultBaseUrl = isTokenHarbor ? "https://tokenharbor.ai/v1" : undefined;
+  const defaultModel = isTokenHarbor ? "deepseek-v4.1-flash:free" : undefined;
   const creds: ProviderCreds = {
     provider,
     apiKey,
-    model: env.FREE_MODEL || undefined,
-    baseUrl: env.FREE_BASE_URL || undefined,
+    model: env.FREE_MODEL || defaultModel,
+    baseUrl: env.FREE_BASE_URL || defaultBaseUrl,
     accountId: env.FREE_ACCOUNT_ID || undefined,
   };
   if (provider === "openai-compatible" && !creds.baseUrl) return null;

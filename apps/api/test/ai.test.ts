@@ -222,6 +222,27 @@ describe("credit ledger (F05)", () => {
     expect(await checkRateLimit(kv, "k", 2)).toBe(true);
     expect(await checkRateLimit(kv, "k", 2)).toBe(false);
   });
+
+  test("rate limiter keeps KV expirationTtl >= 60 on repeat hits within window", async () => {
+    const base = new InMemoryKv();
+    const seenTtls: number[] = [];
+    const strictKv = {
+      get: (k: string) => base.get(k),
+      delete: (k: string) => base.delete(k),
+      put: async (k: string, v: string, options?: { expirationTtl?: number }) => {
+        if (options?.expirationTtl !== undefined) {
+          seenTtls.push(options.expirationTtl);
+          if (options.expirationTtl < 60) {
+            throw new Error(`Invalid expiration_ttl: ${options.expirationTtl}`);
+          }
+        }
+        await base.put(k, v, options);
+      },
+    };
+    await base.put("k", JSON.stringify({ count: 1, resetAt: Date.now() + 5_000 }));
+    expect(await checkRateLimit(strictKv, "k", 5)).toBe(true);
+    expect(seenTtls).toEqual([60]);
+  });
 });
 
 function makeApp(fetchFn: typeof fetch) {
@@ -343,5 +364,169 @@ describe("BYOK routes (F11)", () => {
     const { app } = makeApp(pingOkFetch);
     expect((await app.request("/ai-key")).status).toBe(401);
     expect((await app.request("/ai/usage")).status).toBe(401);
+  });
+
+  test("openai-compatible activate validates config/model and retries cleanly within 60s", async () => {
+    const { app, kv } = makeApp(pingOkFetch);
+    const cookie = await login(app, "compat@example.com");
+
+    const noModel = await app.request("/ai-key/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        apiKey: "thk_test_123",
+        baseUrl: "https://tokenharbor.ai/v1",
+      }),
+    });
+    expect(noModel.status).toBe(400);
+    expect(await noModel.json()).toMatchObject({ code: "model" });
+
+    // Simulate an expiring rate-limit entry (< 60s left) like Cloudflare KV sees on the 2nd hit.
+    const rlKey = [...(kv as unknown as { map: Map<string, unknown> }).map.keys()].find((k) =>
+      k.startsWith("rl:aikey-user:"),
+    );
+    expect(rlKey).toBeDefined();
+    if (rlKey) {
+      await kv.put(rlKey, JSON.stringify({ count: 1, resetAt: Date.now() + 15_000 }));
+    }
+
+    const badUrl = await app.request("/ai-key/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        apiKey: "thk_test_123",
+        baseUrl: "not-a-url",
+        model: "deepseek-v4.1-flash:free",
+      }),
+    });
+    expect(badUrl.status).toBe(400);
+    expect(await badUrl.json()).toMatchObject({ code: "config" });
+
+    const ok = await app.request("/ai-key/activate", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        apiKey: "thk_test_123",
+        baseUrl: "https://tokenharbor.ai/v1/",
+        model: "deepseek-v4.1-flash:free",
+      }),
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({
+      active: true,
+      provider: "openai-compatible",
+      model: "deepseek-v4.1-flash:free",
+    });
+  });
+
+  test("POST /ai-key/models lists models for openai-compatible, anthropic, and google", async () => {
+    const modelsFetch = fakeFetch((_body, url) => {
+      if (url === "https://tokenharbor.ai/v1/models") {
+        return {
+          json: {
+            data: [
+              { id: "deepseek-v4.1-flash:free", label: "DeepSeek V4.1 Flash" },
+              { id: "claude-sonnet-4.6", label: "Claude Sonnet 4.6" },
+            ],
+          },
+        };
+      }
+      if (url === "https://api.anthropic.com/v1/models") {
+        return { json: { data: [{ id: "claude-sonnet-4-5", display_name: "Claude Sonnet 4.5" }] } };
+      }
+      if (url === "https://generativelanguage.googleapis.com/v1beta/models") {
+        return {
+          json: {
+            models: [
+              {
+                name: "models/gemini-2.5-flash",
+                displayName: "Gemini 2.5 Flash",
+                supportedGenerationMethods: ["generateContent"],
+              },
+              {
+                name: "models/embedding-001",
+                displayName: "Embedding",
+                supportedGenerationMethods: ["embedContent"],
+              },
+            ],
+          },
+        };
+      }
+      return { status: 404, json: {} };
+    });
+    const { app } = makeApp(modelsFetch);
+    const cookie = await login(app, "models@example.com");
+
+    const compat = await app.request("/ai-key/models", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "openai-compatible",
+        apiKey: "thk_test_123",
+        baseUrl: "https://tokenharbor.ai/v1/",
+      }),
+    });
+    expect(compat.status).toBe(200);
+    expect(await compat.json()).toEqual({
+      models: [
+        { id: "deepseek-v4.1-flash:free", label: "DeepSeek V4.1 Flash" },
+        { id: "claude-sonnet-4.6", label: "Claude Sonnet 4.6" },
+      ],
+    });
+
+    const anth = await app.request("/ai-key/models", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ provider: "anthropic", apiKey: "sk-ant-test" }),
+    });
+    expect(anth.status).toBe(200);
+    expect(await anth.json()).toEqual({
+      models: [{ id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5" }],
+    });
+
+    const goog = await app.request("/ai-key/models", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ provider: "google", apiKey: "AIza-test" }),
+    });
+    expect(goog.status).toBe(200);
+    expect(await goog.json()).toEqual({
+      models: [{ id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" }],
+    });
+  });
+
+  test("upstream 400 classifies invalid_api_key vs quota vs model without leaking body", async () => {
+    const fetch400Key = fakeFetch(() => ({
+      status: 400,
+      json: { error: { code: "invalid_api_key", message: "bad key sk-secret-xyz" } },
+    }));
+    const { app: appKey } = makeApp(fetch400Key);
+    const c1 = await login(appKey, "k1@example.com");
+    const r1 = await appKey.request("/ai-key/test", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: c1 },
+      body: JSON.stringify({ provider: "openai", apiKey: "sk-secret-xyz", model: "gpt-4o-mini" }),
+    });
+    expect(r1.status).toBe(400);
+    const t1 = await r1.text();
+    expect(JSON.parse(t1)).toEqual({ code: "rejected" });
+    expect(t1).not.toContain("sk-secret-xyz");
+
+    const fetch400Quota = fakeFetch(() => ({
+      status: 400,
+      json: { error: { code: "insufficient_quota", message: "out of credit" } },
+    }));
+    const { app: appQuota } = makeApp(fetch400Quota);
+    const c2 = await login(appQuota, "k2@example.com");
+    const r2 = await appQuota.request("/ai-key/test", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: c2 },
+      body: JSON.stringify({ provider: "openai", apiKey: "sk-q", model: "gpt-4o-mini" }),
+    });
+    expect(r2.status).toBe(400);
+    expect(await r2.json()).toEqual({ code: "billing" });
   });
 });

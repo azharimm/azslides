@@ -1354,6 +1354,9 @@ h4 {
   padding: 3px;
 }
 .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border-radius: 8px;
   padding: 0.35rem 0.8rem;
   font-size: 0.85rem;
@@ -2340,12 +2343,52 @@ a.brand {
 .credit .ct .ic {
   color: var(--spark);
 }
+.credit .ct .credit-x {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-mute);
+  flex: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.credit .ct .credit-x:hover {
+  background: var(--card-2);
+  color: var(--ink);
+}
+.credit .ct .credit-x .ic {
+  color: inherit;
+}
 .usr {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px;
   border-radius: 12px;
+}
+.usr-out {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-soft);
+  flex: none;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.usr-out:hover {
+  background: var(--card-2);
+  color: var(--danger);
+}
+.usr-out:disabled {
+  opacity: 0.5;
+  pointer-events: none;
 }
 .av {
   width: 32px;
@@ -4537,11 +4580,25 @@ button.lnk {
 }
 .usage {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: 1fr auto;
   gap: 28px;
   align-items: center;
   padding: 16px 20px;
   margin-bottom: 26px;
+}
+.dk.dk-skel {
+  pointer-events: none;
+  animation: none;
+}
+.dk.dk-skel:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
+  border-color: var(--line);
+}
+.dk-sk-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
 }
 .u-i {
   display: grid;
@@ -4950,7 +5007,7 @@ button.lnk {
 }
 .ucards {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 16px;
 }
 .uc {
@@ -5306,13 +5363,13 @@ button.lnk {
 .pst.warn .dot {
   background: var(--warn);
 }
-.plogo.p-anthropic {
-  width: 150px;
-  height: 44px;
-}
 .plogo.p-anthropic img {
-  width: 128px;
-  height: auto;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.dark .plogo.p-anthropic img {
+  filter: brightness(0) invert(1);
 }
 .plogo.p-deepseek img {
   width: 32px;
@@ -5328,16 +5385,6 @@ button.lnk {
 .plogo .generic .ic {
   width: 24px;
   height: 24px;
-}
-.llm .plogo.p-anthropic {
-  width: auto;
-  flex: none;
-  padding: 0 14px;
-  height: 52px;
-}
-.llm .plogo.p-anthropic img {
-  width: 150px;
-  height: auto;
 }
 .llm .pn b.sr-only {
   position: absolute;
@@ -5378,9 +5425,6 @@ button.lnk {
 @media (max-width: 420px) {
   .llm .provs {
     grid-template-columns: 1fr;
-  }
-  .plogo.p-anthropic {
-    width: 96px;
   }
 }
 .fld {
@@ -5545,7 +5589,7 @@ select.field {
 }
 .tpl b {
   font-size: 13.5px;
-  padding: 0 4px;
+  padding: 0 4px 2px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -5973,7 +6017,7 @@ select.field {
 }
 .layopts {
   display: grid;
-  grid-template-columns: 1.3fr 1fr;
+  grid-template-columns: 1.15fr 1fr;
   gap: 12px;
 }
 .layo {
@@ -5981,9 +6025,11 @@ select.field {
   box-sizing: border-box;
   cursor: pointer;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
   align-items: start;
+  align-content: start;
+  min-height: 158px;
   padding: 14px 16px;
   border-radius: 14px;
   border: 1.5px solid var(--line);
@@ -5991,6 +6037,28 @@ select.field {
   transition:
     border-color 0.2s,
     box-shadow 0.2s;
+}
+.layo-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.layo-btn {
+  all: unset;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  text-align: left;
+  min-width: 0;
+}
+.layo .layo-sel {
+  height: 34px;
+  font-size: 13.5px;
+  margin-left: 30px;
+  width: calc(100% - 30px);
+  min-width: 0;
 }
 .layo b {
   display: flex;
@@ -6154,6 +6222,9 @@ select.field {
   }
   .layopts {
     grid-template-columns: 1fr;
+  }
+  .layo {
+    min-height: 0;
   }
 }
 @media (max-width: 640px) {
@@ -7228,4 +7299,119 @@ body.pg-editor {
   .hud .sep {
     margin: 0 2px;
   }
+}
+
+/* ---- Provider key form (order + load-models layout) ---- */
+.kform-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ksep {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.krow {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  min-width: 0;
+}
+.krow > .field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.krow-btn {
+  flex: none;
+  height: 44px;
+  padding: 0 16px;
+}
+.krow-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.kbox {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+}
+.kform-ft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.kform-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.kact-end {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.kform-sub {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 560px) {
+  .krow:has(.krow-btn) {
+    flex-direction: column;
+  }
+  .krow-btn {
+    width: 100%;
+  }
+  .kact-end {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* ---- Outline creation skeleton list ---- */
+.skel-olist {
+  gap: 10px;
+}
+.oli.skel-oli {
+  grid-template-columns: auto 1fr;
+  padding: 14px 16px;
+}
+.oli.skel-oli .n {
+  margin-top: 2px;
+}
+.skel-lines {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.skel-lines .sk {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    100deg,
+    var(--line) 30%,
+    color-mix(in srgb, var(--ink) 8%, var(--line)) 50%,
+    var(--line) 70%
+  );
+  background-size: 200% 100%;
+  animation: azshimmer 1.4s linear infinite;
+}
+.skel-lines .skel-t {
+  height: 15px;
+  width: 62%;
+}
+.skel-lines .skel-p {
+  height: 12px;
+  width: 88%;
+}
+.skel-lines .skel-c {
+  height: 22px;
+  width: 112px;
+  border-radius: 999px;
 }

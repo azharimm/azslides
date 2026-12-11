@@ -185,16 +185,14 @@ export async function pingProvider(
   const text = await chatText(
     creds,
     {
-      system: 'Reply with the JSON object {"ok":true} only.',
-      user: '{"ping":true}',
+      system: 'Reply with {"ok":true} only.',
+      user: 'Return {"ok":true}',
       timeoutMs: opts.timeoutMs ?? 20_000,
       maxTokens: 64,
     },
     { fetchFn: opts.fetchFn },
   );
-  try {
-    parseJsonObject(text);
-  } catch {
-    throw new ProviderError("invalid", "ping_not_json");
+  if (!text.trim() || /^\s*</.test(text)) {
+    throw new ProviderError("invalid", "ping_empty_or_html");
   }
 }

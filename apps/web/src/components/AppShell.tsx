@@ -1,6 +1,6 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { apiGetAiKey, apiGetUsage } from "../api.ts";
+import { apiGetAiKey, apiGetUsage, apiLogout } from "../api.ts";
 import { type Lang, type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 import { Icon } from "./Icon.tsx";
@@ -32,7 +32,27 @@ function initials(name: string | null | undefined, email: string): string {
   return (email[0] ?? "A").toUpperCase();
 }
 
-function CreditCard({ state, lang }: { state: CreditState; lang: Lang }) {
+function creditDismissKey(userId: string, state: CreditState): string {
+  return `azslides:credit-dismissed:${userId}:${state}`;
+}
+
+function isCreditDismissed(userId: string, state: CreditState): boolean {
+  try {
+    return localStorage.getItem(creditDismissKey(userId, state)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function CreditCard({
+  state,
+  lang,
+  onDismiss,
+}: {
+  state: CreditState;
+  lang: Lang;
+  onDismiss: () => void;
+}) {
   const COPY: Record<
     CreditState,
     {
@@ -90,7 +110,16 @@ function CreditCard({ state, lang }: { state: CreditState; lang: Lang }) {
     <div className="credit">
       <div className="ct">
         <Icon name={copy.icon} size="sm" />
-        <span>{t(lang, copy.title)}</span>
+        <span style={{ flex: 1 }}>{t(lang, copy.title)}</span>
+        <button
+          type="button"
+          className="credit-x"
+          onClick={onDismiss}
+          aria-label={t(lang, "common.close")}
+          title={t(lang, "common.close")}
+        >
+          <Icon name="x" size="sm" />
+        </button>
       </div>
       <div>
         <span className={copy.badgeCls}>{t(lang, copy.badge)}</span>
@@ -109,11 +138,15 @@ function CreditCard({ state, lang }: { state: CreditState; lang: Lang }) {
 /** App shell for signed-in pages (design shell.js AZ.side): sidebar on desktop,
  * bottom mnav on mobile. Page-level topbars/headings arrive in P4–P6. */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, lang } = useSession();
+  const { user, lang, setUser } = useSession();
+  const navigate = useNavigate();
   const pathname = useLocation({ select: (l) => l.pathname });
   const search = useLocation({ select: (l) => l.searchStr });
   const [creditState, setCreditState] = useState<CreditState>("available");
+  const [usageLoaded, setUsageLoaded] = useState(false);
+  const [creditDismissed, setCreditDismissed] = useState(false);
   const [keyLabel, setKeyLabel] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     document.body.classList.add("has-mnav");
@@ -123,15 +156,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) return;
     let live = true;
+    setUsageLoaded(false);
     void apiGetUsage()
       .then((u) => {
         if (!live) return;
-        if (u.selfHost) setCreditState("selfhost");
-        else if (u.creditStatus === "available" && u.dailySpent >= u.dailyCap)
-          setCreditState("paused");
-        else setCreditState(u.creditStatus);
+        const nextState: CreditState = u.selfHost
+          ? "selfhost"
+          : u.creditStatus === "available" && u.dailySpent >= u.dailyCap
+            ? "paused"
+            : u.creditStatus;
+        setCreditState(nextState);
+        setCreditDismissed(isCreditDismissed(user.id, nextState));
+        setUsageLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!live) return;
+        setCreditDismissed(isCreditDismissed(user.id, "available"));
+        setUsageLoaded(true);
+      });
     void apiGetAiKey()
       .then((k) => {
         if (!live) return;
@@ -146,7 +188,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [user, lang]);
 
-  if (!user) return <>{children}</>;
+  if (!user) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <header className="nav solid">
+          <div className="nav-in">
+            <Link className="brand" to="/" aria-label="AzSlides">
+              <Wordmark />
+            </Link>
+            <nav className="nav-links">
+              <LangSwitch />
+              <ThemeToggle />
+            </nav>
+          </div>
+        </header>
+        {children}
+      </div>
+    );
+  }
+
+  const dismissCredit = () => {
+    setCreditDismissed(true);
+    try {
+      localStorage.setItem(creditDismissKey(user.id, creditState), "1");
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const signOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    await apiLogout().catch(() => {});
+    setUser(null);
+    await navigate({ to: "/" });
+  };
 
   const ownsTopbar =
     pathname.startsWith("/dashboard") ||
@@ -209,7 +285,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <small className="soon-b">{t(lang, "shell.comingSoon")}</small>
         </span>
         <div className="side-foot">
-          <CreditCard state={creditState} lang={lang} />
+          {usageLoaded && !creditDismissed ? (
+            <CreditCard state={creditState} lang={lang} onDismiss={dismissCredit} />
+          ) : null}
           <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "0 4px" }}>
             {keyLabel ? (
               <Link
@@ -236,7 +314,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="usr">
             <span className="av">{initials(user.name, user.email)}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: 13.5 }}>{user.name ?? user.email}</div>
+              <div
+                style={{
+                  fontWeight: 700,
+                  fontSize: 13.5,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {user.name ?? user.email}
+              </div>
               <div
                 className="tiny muted"
                 style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
@@ -244,10 +332,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {user.email}
               </div>
             </div>
-          </div>
-          <div style={{ display: "flex", gap: 6, padding: "0 4px" }}>
-            <LangSwitch />
-            <ThemeToggle />
+            <button
+              type="button"
+              className="usr-out"
+              disabled={signingOut}
+              onClick={() => void signOut()}
+              aria-label={t(lang, "nav.signOut")}
+              title={t(lang, "nav.signOut")}
+            >
+              <Icon name="log-out" size="sm" />
+            </button>
           </div>
         </div>
       </aside>
@@ -257,10 +351,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link className="brand" to="/" aria-label="AzSlides">
               <Wordmark />
             </Link>
-            <div className="tb-r">
-              <LangSwitch />
-              <ThemeToggle showLabel={false} />
-            </div>
           </div>
         )}
         {children}
