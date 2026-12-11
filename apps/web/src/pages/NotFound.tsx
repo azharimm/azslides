@@ -22,7 +22,7 @@ export function NotFoundPage() {
   }, [lang]);
 
   return (
-    <section className="nf" aria-labelledby="nf-heading">
+    <section className="nf-page" aria-labelledby="nf-heading">
       <div className="hero-bg" aria-hidden="true">
         <div className="glow g1" />
         <div className="glow g2" />

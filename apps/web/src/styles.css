@@ -8359,7 +8359,7 @@ body.pg-editor {
 }
 
 /* ---- Custom 404 Not Found page ---- */
-.nf {
+.nf-page {
   position: relative;
   overflow: hidden;
   min-height: calc(100vh - 66px);
@@ -8565,7 +8565,7 @@ body.pg-editor {
   height: 18px;
 }
 @media (max-width: 900px) {
-  .nf {
+  .nf-page {
     padding: 36px 0 56px;
     align-items: flex-start;
   }
