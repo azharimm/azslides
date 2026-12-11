@@ -22,8 +22,10 @@ import {
   apiGetAiKey,
   apiGetDeck,
   apiGetJob,
+  apiImportStockAsset,
   apiListDeckAssets,
   apiPatchDeck,
+  apiSearchStock,
   apiUndoRevision,
   apiUploadDeckAsset,
   type DeckAsset,
@@ -31,6 +33,7 @@ import {
   type DeckInfo,
   type DeckSlide,
   mediaUrl,
+  type StockPhotoItem,
 } from "../api.ts";
 import { ExportModal } from "../components/ExportModal.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
@@ -439,6 +442,13 @@ export function DeckViewPage() {
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [deckAssets, setDeckAssets] = useState<DeckAsset[]>([]);
   const [uploadingImg, setUploadingImg] = useState(false);
+  const [imgTab, setImgTab] = useState<"upload" | "stock">("upload");
+  const [stockQuery, setStockQuery] = useState("");
+  const [stockResults, setStockResults] = useState<StockPhotoItem[]>([]);
+  const [stockSearching, setStockSearching] = useState(false);
+  const [stockSearched, setStockSearched] = useState(false);
+  const [stockConfigured, setStockConfigured] = useState<boolean | null>(null);
+  const [importingStockKey, setImportingStockKey] = useState<string | null>(null);
   const [imgNote, setImgNote] = useState<string | null>(null);
   const [imgErr, setImgErr] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1000,6 +1010,87 @@ export function DeckViewPage() {
       updateContent({ ...content, slides: cleaned });
     } catch {
       showToast(t(lang, "editor.imageUploadErr"), { err: true });
+    }
+  };
+
+  const handleStockSearch = async (rawQuery = stockQuery) => {
+    const q = rawQuery.trim();
+    if (!q) return;
+    setImgErr(null);
+    setImgNote(null);
+    setStockSearching(true);
+    try {
+      const res = await apiSearchStock(q);
+      setStockConfigured(res.configured);
+      setStockResults(res.photos);
+      setStockSearched(true);
+    } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : "";
+      setImgErr(
+        code === "stock_unavailable"
+          ? t(lang, "editor.stockUnavailable")
+          : t(lang, "editor.imageUploadErr"),
+      );
+    } finally {
+      setStockSearching(false);
+    }
+  };
+
+  const handleStockPick = async (photo: StockPhotoItem) => {
+    if (!slide || (slide.ly !== "cover" && slide.ly !== "split" && slide.ly !== "media")) {
+      return;
+    }
+    setImgErr(null);
+    setImgNote(null);
+    if (deckAssets.length >= LIMITS.maxAssetsPerDeck) {
+      setImgErr(t(lang, "editor.imageLimitErr", { max: LIMITS.maxAssetsPerDeck }));
+      return;
+    }
+    const key = `${photo.provider}:${photo.id}`;
+    setImportingStockKey(key);
+    try {
+      const { asset, alt } = await apiImportStockAsset(deckId, {
+        provider: photo.provider,
+        photoId: photo.id,
+        fetchUrl: photo.fetchUrl,
+        alt: photo.alt,
+        credit: photo.credit,
+      });
+      setDeckAssets((prev) => [...prev, asset]);
+      const credit = asset.credit ?? photo.credit;
+      setImgNote(
+        t(lang, "editor.stockImported", {
+          size: formatBytesShort(asset.bytes),
+          credit,
+        }),
+      );
+      const prevMedia = slide.media;
+      const nextMedia: SlideMedia = {
+        assetId: asset.id,
+        alt: alt || photo.alt || slide.t || "Slide photo",
+        caption: prevMedia?.caption,
+        credit,
+        position: prevMedia?.position ?? "right",
+        fit: prevMedia?.fit ?? "cover",
+      };
+      updateSlide({ ...slide, media: nextMedia });
+    } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : "";
+      if (code === "asset_limit")
+        setImgErr(t(lang, "editor.imageLimitErr", { max: LIMITS.maxAssetsPerDeck }));
+      else if (code === "storage_limit" || code === "asset_too_large")
+        setImgErr(t(lang, "editor.imageSizeErr"));
+      else if (code === "stock_not_configured") setImgErr(t(lang, "editor.stockNotConfigured"));
+      else if (code === "stock_unavailable") setImgErr(t(lang, "editor.stockUnavailable"));
+      else setImgErr(t(lang, "editor.imageUploadErr"));
+    } finally {
+      setImportingStockKey(null);
     }
   };
 
@@ -2216,35 +2307,150 @@ export function DeckViewPage() {
                       </div>
                     ) : null}
 
-                    <div className="ed-img-actions">
+                    <div className="seg sm" role="tablist" aria-label={t(lang, "editor.image")}>
                       <button
                         type="button"
-                        className="btn sm"
-                        disabled={uploadingImg}
-                        onClick={() => fileInputRef.current?.click()}
+                        role="tab"
+                        aria-selected={imgTab === "upload"}
+                        className={imgTab === "upload" ? "on" : ""}
+                        onClick={() => {
+                          setImgTab("upload");
+                          setImgErr(null);
+                        }}
                       >
-                        <Icon
-                          name={uploadingImg ? "loader-circle" : "upload"}
-                          size="sm"
-                          className={uploadingImg ? "spin" : undefined}
-                        />
-                        {uploadingImg
-                          ? t(lang, "editor.uploadingImage")
-                          : slide.media?.assetId
-                            ? t(lang, "editor.replaceImage")
-                            : t(lang, "editor.uploadImage")}
+                        <Icon name="upload" size="sm" />
+                        {t(lang, "editor.tabUpload")}
                       </button>
-                      {slide.media ? (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={imgTab === "stock"}
+                        className={imgTab === "stock" ? "on" : ""}
+                        onClick={() => {
+                          setImgTab("stock");
+                          setImgErr(null);
+                          if (!stockQuery.trim() && slide.t) {
+                            setStockQuery(slide.t.slice(0, 60));
+                          }
+                        }}
+                      >
+                        <Icon name="search" size="sm" />
+                        {t(lang, "editor.tabStock")}
+                      </button>
+                    </div>
+
+                    {imgTab === "upload" ? (
+                      <div className="ed-img-actions">
                         <button
                           type="button"
-                          className="btn sm ghost"
-                          onClick={() => updateSlide({ ...slide, media: undefined })}
+                          className="btn sm"
+                          disabled={uploadingImg}
+                          onClick={() => fileInputRef.current?.click()}
                         >
-                          <Icon name="x" size="sm" />
-                          {t(lang, "editor.removeImage")}
+                          <Icon
+                            name={uploadingImg ? "loader-circle" : "upload"}
+                            size="sm"
+                            className={uploadingImg ? "spin" : undefined}
+                          />
+                          {uploadingImg
+                            ? t(lang, "editor.uploadingImage")
+                            : slide.media?.assetId
+                              ? t(lang, "editor.replaceImage")
+                              : t(lang, "editor.uploadImage")}
                         </button>
-                      ) : null}
-                    </div>
+                        {slide.media ? (
+                          <button
+                            type="button"
+                            className="btn sm ghost"
+                            onClick={() => updateSlide({ ...slide, media: undefined })}
+                          >
+                            <Icon name="x" size="sm" />
+                            {t(lang, "editor.removeImage")}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="blk" style={{ gap: 8 }}>
+                        <div className="ed-stock-bar">
+                          <input
+                            className="input"
+                            type="search"
+                            value={stockQuery}
+                            placeholder={t(lang, "editor.stockPlaceholder")}
+                            aria-label={t(lang, "editor.tabStock")}
+                            onChange={(e) => setStockQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleStockSearch();
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="btn sm"
+                            disabled={stockSearching || !stockQuery.trim()}
+                            onClick={() => void handleStockSearch()}
+                          >
+                            <Icon
+                              name={stockSearching ? "loader-circle" : "search"}
+                              size="sm"
+                              className={stockSearching ? "spin" : undefined}
+                            />
+                            {t(lang, "editor.stockSearchBtn")}
+                          </button>
+                        </div>
+
+                        {stockConfigured === false ? (
+                          <p className="tiny muted">{t(lang, "editor.stockNotConfigured")}</p>
+                        ) : stockSearching ? (
+                          <p className="tiny muted">{t(lang, "editor.stockSearching")}</p>
+                        ) : stockResults.length > 0 ? (
+                          <div className="ed-stock-grid">
+                            {stockResults.map((photo) => {
+                              const key = `${photo.provider}:${photo.id}`;
+                              const busy = importingStockKey === key;
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  className="ed-stock-item"
+                                  disabled={importingStockKey !== null}
+                                  title={photo.credit}
+                                  aria-label={photo.alt || photo.credit}
+                                  onClick={() => void handleStockPick(photo)}
+                                >
+                                  <img src={photo.thumbUrl} alt={photo.alt} loading="lazy" />
+                                  <span className="ed-stock-badge">{photo.credit}</span>
+                                  {busy ? (
+                                    <span className="ed-stock-spin">
+                                      <Icon name="loader-circle" size="sm" className="spin" />
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : stockSearched ? (
+                          <p className="tiny muted">{t(lang, "editor.stockEmpty")}</p>
+                        ) : (
+                          <p className="tiny muted">{t(lang, "editor.stockHint")}</p>
+                        )}
+
+                        {slide.media ? (
+                          <div className="ed-img-actions">
+                            <button
+                              type="button"
+                              className="btn sm ghost"
+                              onClick={() => updateSlide({ ...slide, media: undefined })}
+                            >
+                              <Icon name="x" size="sm" />
+                              {t(lang, "editor.removeImage")}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
 
                     {imgNote ? <p className="tiny muted">{imgNote}</p> : null}
                     {imgErr ? (
@@ -2420,6 +2626,11 @@ export function DeckViewPage() {
                             })
                           }
                         />
+                        {slide.media.credit ? (
+                          <p className="tiny muted">
+                            {t(lang, "editor.imageCredit")}: {slide.media.credit}
+                          </p>
+                        ) : null}
                       </>
                     ) : null}
                   </div>

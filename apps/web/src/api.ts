@@ -317,6 +317,41 @@ export const apiUploadDeckAsset = (deckId: string, file: Blob, filename: string)
 export const apiDeleteDeckAsset = (deckId: string, assetId: string) =>
   aiFetch<{ ok: boolean }>(`/decks/${deckId}/assets/${assetId}`, { method: "DELETE" });
 
+export interface StockPhotoItem {
+  id: string;
+  provider: "unsplash" | "pexels";
+  thumbUrl: string;
+  fetchUrl: string;
+  alt: string;
+  credit: string;
+  photographer: string;
+  width: number;
+  height: number;
+}
+
+export const apiSearchStock = (q: string, provider: "auto" | "unsplash" | "pexels" = "auto") =>
+  aiFetch<{
+    photos: StockPhotoItem[];
+    provider: "unsplash" | "pexels" | null;
+    configured: boolean;
+  }>(`/stock/search?q=${encodeURIComponent(q)}&provider=${encodeURIComponent(provider)}`);
+
+export const apiImportStockAsset = (
+  deckId: string,
+  payload: {
+    provider: "unsplash" | "pexels";
+    photoId: string;
+    fetchUrl?: string;
+    alt?: string;
+    credit?: string;
+  },
+) =>
+  aiFetch<{ asset: DeckAsset; alt?: string; quota: DeckQuota }>(`/decks/${deckId}/assets/stock`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
 /** Local development only; the API rejects this unless dev login is enabled. */
 export const apiDevLogin = (email: string) =>
   jsonFetch<{ user: SessionUser }>("/auth/dev-login", {

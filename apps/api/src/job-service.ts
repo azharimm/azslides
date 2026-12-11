@@ -1,10 +1,39 @@
+import {
+  type DeckDocument,
+  deckSchema,
+  LIMITS,
+  type SlideBlock,
+  type SlideMedia,
+} from "@azslides/shared";
 import { generateDeck, generateOutline, reviseSlide } from "./ai-service.ts";
 import { type AiStore, getAiStore, todayUtc } from "./ai-store.ts";
-import type { AssetBlobStore, AssetMetaStore } from "./assets-store.ts";
+import {
+  type AssetBlobStore,
+  type AssetMetaStore,
+  type AssetRecord,
+  buildAssetStorageKey,
+  getAssetBlobStore,
+  getAssetMetaStore,
+} from "./assets-store.ts";
 import { type ByokContext, loadByok, touchByok } from "./byok.ts";
-import { type DeckRecord, type DeckStore, getDeckStore, type JobRecord } from "./decks-store.ts";
+import { newId } from "./crypto.ts";
+import {
+  type DeckRecord,
+  type DeckStore,
+  deckBytes,
+  getDeckStore,
+  type JobRecord,
+} from "./decks-store.ts";
 import { getKv } from "./kv.ts";
 import { PROVIDER_IDS, type ProviderCreds, ProviderError, type ProviderId } from "./providers.ts";
+import {
+  downloadStockImage,
+  hasStockConfig,
+  type StockConfig,
+  sanitizeStockQuery,
+  searchStockPhotos,
+  stockConfigFromEnv,
+} from "./stock-service.ts";
 import type { ApiEnv, KvLike } from "./types.ts";
 
 export interface JobMessage {
@@ -29,14 +58,21 @@ export interface JobRuntimeOptions {
   sponsorCreds?: ProviderCreds | null;
   /** Phase 6 self-host: no public registration, no sponsor free credit, BYOK only. */
   selfHost?: boolean;
+  /** Phase V4: optional stock photo credentials & fetch override for tests. */
+  stockConfig?: StockConfig;
+  stockFetchFn?: typeof fetch;
 }
 
 export interface JobDeps {
   deckStore: DeckStore;
+  assetMetaStore: AssetMetaStore;
+  assetBlobStore: AssetBlobStore;
   aiStore: AiStore;
   kv: KvLike;
   secret: string;
   fetchFn?: typeof fetch;
+  stockFetchFn?: typeof fetch;
+  stockConfig: StockConfig;
   dailyCap: number;
   sponsorCreds: ProviderCreds | null;
   selfHost: boolean;
@@ -73,10 +109,14 @@ export function resolveJobDeps(env: ApiEnv | undefined, options: JobRuntimeOptio
   const selfHost = isSelfHost(env, options.selfHost);
   return {
     deckStore: options.deckStore ?? getDeckStore(env?.DB),
+    assetMetaStore: options.assetMetaStore ?? getAssetMetaStore(env?.DB),
+    assetBlobStore: options.assetBlobStore ?? getAssetBlobStore(env),
     aiStore: options.aiStore ?? getAiStore(env?.DB),
     kv: options.kv ?? getKv(env),
     secret: options.encryptionSecret ?? env?.KEY_ENCRYPTION_SECRET ?? "",
     fetchFn: options.fetchFn,
+    stockFetchFn: options.stockFetchFn,
+    stockConfig: options.stockConfig ?? stockConfigFromEnv(env),
     dailyCap: Number.isFinite(capRaw) && capRaw > 0 ? capRaw : 200,
     // Self-host has no sponsor free credit: BYOK only (dev plan F17).
     sponsorCreds: selfHost
@@ -303,7 +343,8 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
       return;
     }
     await deps.deckStore.updateJob(job.id, { status: "writing", errorCode: null });
-    const doc = await generateDeck(
+    const stockReady = hasStockConfig(deps.stockConfig);
+    const rawDoc = await generateDeck(
       creds,
       {
         outline: deck.outline,
@@ -312,12 +353,16 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
         layoutMode: deck.layoutMode,
         manualLayout: deck.manualLayout ?? undefined,
         slideCount: deck.outline.slides.length,
+        enableStockImages: stockReady,
       },
       deck.inputText,
       { fetchFn: deps.fetchFn },
     );
     if (await wasCancelled()) return;
     await deps.deckStore.updateJob(job.id, { status: "validating" });
+    const enriched = await populateStockAndFallback(deps, deck, rawDoc, wasCancelled);
+    if (!enriched) return;
+    const doc = deckSchema.parse(enriched);
     const fresh = (await deps.deckStore.getDeck(deck.id)) ?? deck;
     await deps.deckStore.updateDeck(deck.id, {
       content: doc,
@@ -336,4 +381,161 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
     const code = e instanceof ProviderError ? e.code : "invalid";
     await failJob(deps, job, deck, code);
   }
+}
+
+function stripImageQuery(slide: SlideBlock): SlideBlock {
+  if ("imageQuery" in slide && slide.imageQuery !== undefined) {
+    const { imageQuery: _ignored, ...rest } = slide;
+    return rest as SlideBlock;
+  }
+  return slide;
+}
+
+function downgradeUnresolvedMediaSlide(
+  slide: SlideBlock,
+  idx: number,
+  deck: DeckRecord,
+): SlideBlock {
+  if ((slide.ly !== "split" && slide.ly !== "media") || slide.media) return slide;
+  const pinned =
+    deck.outline?.slides[idx]?.ly === slide.ly ||
+    (deck.layoutMode === "manual" && deck.manualLayout === slide.ly);
+  if (pinned) return slide;
+  if (slide.ly === "split") {
+    return {
+      ly: "bullets",
+      kick: slide.kick,
+      t: slide.t,
+      p: slide.p,
+      items: slide.items,
+      notes: slide.notes,
+    };
+  }
+  return {
+    ly: "callout",
+    kick: slide.kick,
+    t: slide.t,
+    highlight: slide.sub?.trim() || slide.t,
+    notes: slide.notes,
+  };
+}
+
+async function cleanupOrphanAssets(deps: JobDeps, assets: AssetRecord[]): Promise<void> {
+  for (const asset of assets) {
+    await deps.assetBlobStore.delete(asset.storageKey).catch(() => undefined);
+    await deps.assetMetaStore.deleteAsset(asset.id).catch(() => undefined);
+  }
+}
+
+async function populateStockAndFallback(
+  deps: JobDeps,
+  deck: DeckRecord,
+  doc: DeckDocument,
+  wasCancelled: () => Promise<boolean>,
+): Promise<DeckDocument | null> {
+  const slides = doc.slides.map((s) => ({ ...s })) as SlideBlock[];
+  const stockReady = hasStockConfig(deps.stockConfig);
+
+  if (stockReady) {
+    let assetCount = await deps.assetMetaStore.countAssetsForDeck(deck.id);
+    const activeDecks = await deps.deckStore.listDecks(deck.userId);
+    const activeIds = new Set(activeDecks.map((d) => d.id));
+    const usedBytes =
+      activeDecks.reduce((sum, d) => sum + deckBytes(d), 0) +
+      (await deps.assetMetaStore.sumActiveBytesForUser(deck.userId, activeIds));
+    const deckJsonBytes = deckBytes({ ...deck, content: doc });
+    let totalBytes = usedBytes + deckJsonBytes;
+
+    const usedPhotoKeys = new Set<string>();
+    const createdAssets: AssetRecord[] = [];
+    let contentPhotos = 0;
+    let splitToggle = 0;
+
+    for (let i = 0; i < slides.length; i++) {
+      if (assetCount >= LIMITS.maxAssetsPerDeck) break;
+      const slide = slides[i];
+      if (!slide) continue;
+      if (slide.ly !== "cover" && slide.ly !== "split" && slide.ly !== "media") continue;
+      if ("media" in slide && slide.media) continue;
+
+      const rawQuery = "imageQuery" in slide ? slide.imageQuery : undefined;
+      if (slide.ly === "cover" && !rawQuery?.trim()) continue;
+      if (slide.ly !== "cover") {
+        if (contentPhotos >= 3) continue;
+      }
+
+      const query = sanitizeStockQuery(rawQuery?.trim() || (slide.ly !== "cover" ? slide.t : ""));
+      if (!query) continue;
+
+      if (await wasCancelled()) {
+        await cleanupOrphanAssets(deps, createdAssets);
+        return null;
+      }
+
+      const searchRes = await searchStockPhotos(deps.stockConfig, query, {
+        perPage: 5,
+        fetchFn: deps.stockFetchFn,
+        kv: deps.kv,
+      });
+
+      for (const candidate of searchRes.photos) {
+        const key = `${candidate.provider}:${candidate.id}`;
+        if (usedPhotoKeys.has(key)) continue;
+
+        const downloaded = await downloadStockImage(candidate.fetchUrl, candidate.provider, {
+          fetchFn: deps.stockFetchFn,
+        });
+        if (!downloaded) continue;
+        if (totalBytes + downloaded.bytes.byteLength > LIMITS.maxBytesPerAccount) {
+          continue;
+        }
+        if (await wasCancelled()) {
+          await cleanupOrphanAssets(deps, createdAssets);
+          return null;
+        }
+
+        const assetId = newId("ast");
+        const storageKey = buildAssetStorageKey(deck.userId, deck.id, assetId, downloaded.mime);
+        const record: AssetRecord = {
+          id: assetId,
+          userId: deck.userId,
+          deckId: deck.id,
+          mime: downloaded.mime,
+          bytes: downloaded.bytes.byteLength,
+          source: candidate.provider,
+          credit: candidate.credit,
+          storageKey,
+          createdAt: new Date().toISOString(),
+        };
+        try {
+          await deps.assetBlobStore.put(storageKey, downloaded.bytes, downloaded.mime);
+          await deps.assetMetaStore.createAsset(record);
+        } catch {
+          await deps.assetBlobStore.delete(storageKey).catch(() => undefined);
+          continue;
+        }
+
+        createdAssets.push(record);
+        usedPhotoKeys.add(key);
+        assetCount++;
+        totalBytes += record.bytes;
+        if (slide.ly !== "cover") contentPhotos++;
+
+        const nextMedia: SlideMedia = {
+          assetId: record.id,
+          alt: (candidate.alt || slide.t || "Slide photo").slice(0, 240),
+          credit: candidate.credit,
+          position: slide.ly === "cover" ? "right" : splitToggle++ % 2 === 0 ? "right" : "left",
+          fit: "cover",
+        };
+        slides[i] = { ...slide, media: nextMedia } as SlideBlock;
+        break;
+      }
+    }
+  }
+
+  const finalized = slides.map((s, idx) =>
+    downgradeUnresolvedMediaSlide(stripImageQuery(s), idx, deck),
+  );
+  return { ...doc, slides: finalized };
 }

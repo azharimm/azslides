@@ -60,6 +60,9 @@ export interface ApiEnv {
   FREE_BASE_URL?: string;
   FREE_MODEL?: string;
   FREE_ACCOUNT_ID?: string;
+  /** Optional stock photo provider keys (Phase V4). */
+  UNSPLASH_ACCESS_KEY?: string;
+  PEXELS_API_KEY?: string;
 }
 
 export type UiLang = "en" | "id";

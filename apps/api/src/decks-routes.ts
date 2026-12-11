@@ -10,6 +10,7 @@ import {
   themeTokensSchema,
 } from "@azslides/shared";
 import type { Hono } from "hono";
+import { z } from "zod";
 import { todayUtc } from "./ai-store.ts";
 import {
   type AssetBlobStore,
@@ -39,6 +40,14 @@ import {
   resolveJobQueue,
 } from "./job-service.ts";
 import { checkRateLimit } from "./rate-limit.ts";
+import {
+  downloadStockImage,
+  hasStockConfig,
+  isAllowedStockCdnUrl,
+  lookupStockPhoto,
+  sanitizeStockQuery,
+  searchStockPhotos,
+} from "./stock-service.ts";
 import type { ApiEnv, ApiVariables, SessionRecord, UserRecord } from "./types.ts";
 
 type Vars = ApiVariables;
@@ -957,6 +966,135 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
         "Content-Security-Policy": "default-src 'none'",
       },
     });
+  });
+
+  // ---- Stock photo search & import (Phase V4) -------------------------------
+
+  app.get("/stock/search", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps } = resolve(c);
+    if (!(await checkRateLimit(deps.kv, `rl:stock-search:${user.id}`, 60))) {
+      return c.json({ code: "rate" }, 429);
+    }
+    const providerRaw = (c.req.query("provider") ?? "auto").trim().toLowerCase();
+    if (providerRaw !== "auto" && providerRaw !== "unsplash" && providerRaw !== "pexels") {
+      return c.json({ code: "invalid_provider" }, 400);
+    }
+    if (!hasStockConfig(deps.stockConfig)) {
+      return c.json({ photos: [], provider: null, configured: false });
+    }
+    const q = sanitizeStockQuery(c.req.query("q") ?? "");
+    if (!q) return c.json({ code: "invalid_query" }, 400);
+
+    const res = await searchStockPhotos(deps.stockConfig, q, {
+      provider: providerRaw,
+      perPage: 9,
+      fetchFn: deps.stockFetchFn,
+      kv: deps.kv,
+    });
+    if (res.exhausted && res.photos.length === 0) {
+      return c.json({ code: "stock_unavailable" }, 503);
+    }
+    return c.json({
+      photos: res.photos,
+      provider: res.provider,
+      configured: res.configured,
+    });
+  });
+
+  const stockImportSchema = z.object({
+    provider: z.enum(["unsplash", "pexels"]),
+    photoId: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+    fetchUrl: z.string().url().max(500).optional(),
+    alt: z.string().max(240).optional(),
+    credit: z.string().max(160).optional(),
+  });
+
+  app.post("/decks/:id/assets/stock", async (c) => {
+    const user = c.get("user") as UserRecord | undefined;
+    if (!user) return c.json({ code: "unauthorized" }, 401);
+    const { deps, store, assetMeta, assetBlob } = resolve(c);
+    const deck = await ownedDeck(deps, store, user, c.req.param("id"));
+    if (!deck) return c.json({ code: "not_found" }, 404);
+    if (!(await checkRateLimit(deps.kv, `rl:assets-user:${user.id}`, 60))) {
+      return c.json({ code: "rate" }, 429);
+    }
+    if (!hasStockConfig(deps.stockConfig)) {
+      return c.json({ code: "stock_not_configured" }, 503);
+    }
+
+    const body = await c.req.json().catch(() => null);
+    const parsed = stockImportSchema.safeParse(body);
+    if (!parsed.success) return c.json({ code: "invalid_input" }, 400);
+    const { provider, photoId, fetchUrl, alt, credit } = parsed.data;
+    for (const txt of [alt ?? "", credit ?? ""]) {
+      if (/<\s*script/i.test(txt) || /javascript\s*:/i.test(txt)) {
+        return c.json({ code: "invalid_input" }, 400);
+      }
+    }
+
+    const existingCount = await assetMeta.countAssetsForDeck(deck.id);
+    if (existingCount >= LIMITS.maxAssetsPerDeck) {
+      return c.json({ code: "asset_limit" }, 409);
+    }
+
+    const resolved = await lookupStockPhoto(deps.stockConfig, provider, photoId, {
+      fetchFn: deps.stockFetchFn,
+      kv: deps.kv,
+    });
+    const targetUrl =
+      resolved?.fetchUrl ??
+      (fetchUrl && isAllowedStockCdnUrl(fetchUrl, provider) ? fetchUrl : null);
+    if (!targetUrl) {
+      return c.json(
+        { code: fetchUrl ? "invalid_input" : "stock_unavailable" },
+        fetchUrl ? 400 : 503,
+      );
+    }
+
+    const downloaded = await downloadStockImage(targetUrl, provider, {
+      fetchFn: deps.stockFetchFn,
+    });
+    if (!downloaded) {
+      return c.json({ code: "stock_unavailable" }, 503);
+    }
+
+    const quota = await quotaOf(store, assetMeta, user.id);
+    if (quota.bytes + downloaded.bytes.byteLength > LIMITS.maxBytesPerAccount) {
+      return c.json({ code: "storage_limit" }, 413);
+    }
+
+    const assetId = newId("ast");
+    const storageKey = buildAssetStorageKey(user.id, deck.id, assetId, downloaded.mime);
+    const cleanCredit = (resolved?.credit ?? credit ?? "").trim().slice(0, 160) || null;
+    const record: AssetRecord = {
+      id: assetId,
+      userId: user.id,
+      deckId: deck.id,
+      mime: downloaded.mime,
+      bytes: downloaded.bytes.byteLength,
+      source: provider,
+      credit: cleanCredit,
+      storageKey,
+      createdAt: new Date().toISOString(),
+    };
+    await assetBlob.put(storageKey, downloaded.bytes, downloaded.mime);
+    try {
+      await assetMeta.createAsset(record);
+    } catch (err) {
+      await assetBlob.delete(storageKey).catch(() => undefined);
+      throw err;
+    }
+
+    return c.json(
+      {
+        asset: publicAsset(record),
+        alt: (resolved?.alt ?? alt ?? "").trim().slice(0, 240) || undefined,
+        quota: await quotaOf(store, assetMeta, user.id),
+      },
+      201,
+    );
   });
 
   return app;

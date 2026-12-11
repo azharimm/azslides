@@ -15,6 +15,7 @@ import {
 import { isSelfHost, type JobQueueLike } from "./job-service.ts";
 import { getKv } from "./kv.ts";
 import type { ProviderCreds } from "./providers.ts";
+import type { StockConfig } from "./stock-service.ts";
 import { getStore } from "./store.ts";
 import {
   type ApiEnv,
@@ -47,6 +48,9 @@ export interface AppOptions {
   sponsorCreds?: ProviderCreds | null;
   /** Phase 6: single-owner self-host workspace (env SELF_HOST=true). */
   selfHost?: boolean;
+  /** Phase V4: optional stock photo config & fetch override for tests. */
+  stockConfig?: StockConfig;
+  stockFetchFn?: typeof fetch;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -332,6 +336,8 @@ export function createApp(options: AppOptions = {}) {
     queue: options.queue,
     sponsorCreds: options.sponsorCreds,
     selfHost: options.selfHost,
+    stockConfig: options.stockConfig,
+    stockFetchFn: options.stockFetchFn,
   });
 
   return app;

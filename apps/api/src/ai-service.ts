@@ -108,6 +108,8 @@ export interface DeckInput {
   /** When layoutMode is "manual", every middle slide must use this layout. */
   manualLayout?: string;
   slideCount: number;
+  /** Phase V4: whether stock photo auto-fill (Unsplash/Pexels) is available. */
+  enableStockImages?: boolean;
 }
 
 const LAYOUT_SPEC =
@@ -125,7 +127,8 @@ const LAYOUT_SPEC =
   'callout adds "highlight":"one key takeaway statement", optional "points":[1-3 short supporting points]. ' +
   'split adds "items":[1-6 short points] and optional "p" (text column beside an image slot). ' +
   'media adds optional "sub" (image showcase slide). ' +
-  'Never invent "media" or "assetId"; omit "media" when generating slides. ' +
+  'cover, split, and media may add optional "imageQuery" (2-5 short English keywords for a landscape stock photo; never include secrets or raw user notes). ' +
+  'Never add "imageQuery" or photos to code, diagram, stats, or table slides. Never invent "media" or "assetId"; omit "media" when generating slides. ' +
   "First slide cover, last slide end. Prefer structured variety (stats, timeline, table, cards, callout) over repeating bullets, and keep text short enough to fit one slide.";
 
 export async function generateDeck(
@@ -137,6 +140,9 @@ export async function generateDeck(
   const langName = input.deckLang === "id" ? "Bahasa Indonesia" : "English";
   const manual = input.layoutMode === "manual" ? (input.manualLayout ?? "bullets") : null;
   const isAutoTheme = input.template === "auto";
+  const stockInstruction = input.enableStockImages
+    ? 'Stock photos are enabled: include "imageQuery" (2-5 short English words) on "cover" and 1-3 "split" or "media" slides where real photography enhances the message; keep "code", "diagram", "stats", and "table" slides image-free.'
+    : 'Stock photos are disabled: avoid "split" and "media" unless required by an outline/manual layout, and omit "imageQuery".';
   const themeInstruction = isAutoTheme
     ? `Theme: auto. Choose a cohesive light or dark visual theme suited to the topic and audience, set "template": "custom", and include "themeTokens": {"mode":"light"|"dark","bg":"#RRGGBB","ink":"#RRGGBB","sub":"#RRGGBB","accent":"#RRGGBB","panel":"#RRGGBB","radius":"sharp"|"soft"|"pill","deco":"none"|"strip"|"rule"|"circles"|"corner"|"glow"} with strong readable contrast.`
     : `Template: ${input.template}.`;
@@ -151,6 +157,7 @@ export async function generateDeck(
         : 'choose a fitting layout per slide, respect any per-slide "ly" override in the outline, and avoid the same layout twice in a row'
     }).\n\n` +
     `JSON shape: ${jsonShape}\n` +
+    `${stockInstruction}\n` +
     `${LAYOUT_SPEC}\n\nOutline:\n${wrapData(JSON.stringify(input.outline))}\n\nSource material:\n${wrapData(source)}`;
   const deck = await generateStructured(creds, SYSTEM_BASE, user, deckSchema, {
     ...opts,
@@ -198,12 +205,17 @@ export async function reviseSlide(
         : `Apply this instruction: ${(opts.instruction ?? "").slice(0, 200)}`;
   const user =
     `${instruction}\nKeep the same layout type "${slide.ly}" and the same language (${opts.deckLang}). ` +
-    `Return one slide object with the same JSON shape as the input. Omit "media" (any attached media is preserved automatically).\n\nSlide:\n${wrapData(JSON.stringify(slide))}`;
-  return generateStructured(creds, SYSTEM_BASE, user, slideSchema, {
+    `Return one slide object with the same JSON shape as the input. Omit "media" and "imageQuery" (any attached media is preserved automatically).\n\nSlide:\n${wrapData(JSON.stringify(slide))}`;
+  const out = await generateStructured(creds, SYSTEM_BASE, user, slideSchema, {
     fetchFn: opts.fetchFn,
     validateExtra: (v) =>
       (v as SlideBlock).ly === slide.ly ? null : `layout must stay "${slide.ly}"`,
   });
+  if ("imageQuery" in out) {
+    const { imageQuery: _ignored, ...rest } = out;
+    return rest as SlideBlock;
+  }
+  return out;
 }
 
 /** Minimal ping used by Test Key. Throws ProviderError with a mapped code. */

@@ -95,6 +95,7 @@ const rawSlideSchema = z.discriminatedUnion("ly", [
     ly: z.literal("cover"),
     sub: z.string().max(300).optional(),
     media: slideMediaSchema.optional(),
+    imageQuery: z.string().max(120).optional(),
   }),
   z.object({
     ...base,
@@ -159,12 +160,14 @@ const rawSlideSchema = z.discriminatedUnion("ly", [
     p: z.string().max(400).optional(),
     items: z.array(z.string().min(1).max(300)).min(1).max(6),
     media: slideMediaSchema.optional(),
+    imageQuery: z.string().max(120).optional(),
   }),
   z.object({
     ...base,
     ly: z.literal("media"),
     sub: z.string().max(300).optional(),
     media: slideMediaSchema.optional(),
+    imageQuery: z.string().max(120).optional(),
   }),
   z.object({ ...base, ly: z.literal("end"), sub: z.string().max(300).optional() }),
 ]);

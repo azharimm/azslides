@@ -11,6 +11,12 @@ import {
 } from "../src/job-service.ts";
 import { InMemoryKv } from "../src/kv.ts";
 import type { ProviderCreds } from "../src/providers.ts";
+import {
+  downloadStockImage,
+  isAllowedStockCdnUrl,
+  type StockConfig,
+  searchStockPhotos,
+} from "../src/stock-service.ts";
 import { InMemoryStore } from "../src/store.ts";
 
 const SPONSOR: ProviderCreds = { provider: "openai", apiKey: "sk-sponsor", model: "test-model" };
@@ -101,14 +107,20 @@ interface Harness {
   runJob: (jobId: string) => Promise<void>;
 }
 
-function makeHarness(): Harness {
+interface MakeHarnessOpts {
+  fetchFn?: typeof fetch;
+  stockConfig?: StockConfig;
+  stockFetchFn?: typeof fetch;
+}
+
+function makeHarness(opts: MakeHarnessOpts = {}): Harness {
   const kv = new InMemoryKv();
   const deckStore = new InMemoryDeckStore();
   const aiStore = new InMemoryAiStore();
   const assetMeta = new InMemoryAssetMetaStore();
   const assetBlob = new InMemoryAssetBlobStore();
   const sent: JobMessage[] = [];
-  const fetchFn = generationFetch();
+  const fetchFn = opts.fetchFn ?? generationFetch();
   const jobOptions = {
     deckStore,
     aiStore,
@@ -117,6 +129,8 @@ function makeHarness(): Harness {
     kv,
     encryptionSecret: "test-encryption-secret",
     fetchFn,
+    stockConfig: opts.stockConfig,
+    stockFetchFn: opts.stockFetchFn,
     sponsorCreds: SPONSOR,
     queue: {
       send: async (m: JobMessage) => {
@@ -134,6 +148,8 @@ function makeHarness(): Harness {
     encryptionSecret: "test-encryption-secret",
     allowDevLogin: true,
     aiFetchFn: fetchFn,
+    stockConfig: opts.stockConfig,
+    stockFetchFn: opts.stockFetchFn,
     sponsorCreds: SPONSOR,
     queue: jobOptions.queue,
   };
@@ -1071,5 +1087,337 @@ describe("editor + AI revise (Phase 5)", () => {
     expect((await h.app.request(`/media/${clonedAssetId}`, { headers: { cookie } })).status).toBe(
       200,
     );
+  });
+
+  test("Phase V4: stock service fallback, SSRF guard, search/import routes, auto-fill, and graceful layout fallback", async () => {
+    const validJpg = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01,
+    ]);
+    const svgBytes = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+
+    // SSRF allowlist rejects non-HTTPS, localhost, internal IPs, and non-CDN hosts.
+    expect(isAllowedStockCdnUrl("https://images.unsplash.com/photo-1?w=1280", "unsplash")).toBe(
+      true,
+    );
+    expect(isAllowedStockCdnUrl("https://images.pexels.com/photos/1/p.jpeg?w=1280", "pexels")).toBe(
+      true,
+    );
+    expect(isAllowedStockCdnUrl("http://images.unsplash.com/photo-1", "unsplash")).toBe(false);
+    expect(isAllowedStockCdnUrl("https://169.254.169.254/latest", "unsplash")).toBe(false);
+    expect(isAllowedStockCdnUrl("https://evil.example/photo.jpg", "pexels")).toBe(false);
+    expect(isAllowedStockCdnUrl("https://images.unsplash.com:8443/photo-1", "unsplash")).toBe(
+      false,
+    );
+
+    // Unconfigured search reports configured: false cleanly.
+    const unconf = await searchStockPhotos({}, "modern office");
+    expect(unconf.configured).toBe(false);
+    expect(unconf.photos).toEqual([]);
+
+    // Fallback: Unsplash returns 429 rate-limit -> automatically falls back to Pexels.
+    let unsplashCalls = 0;
+    let pexelsCalls = 0;
+    const fallbackFetch = (async (input: string | URL | Request) => {
+      const u = String(input);
+      if (u.startsWith("https://api.unsplash.com/search/photos")) {
+        unsplashCalls++;
+        return new Response("rate limit", { status: 429 });
+      }
+      if (u.startsWith("https://api.pexels.com/v1/search")) {
+        pexelsCalls++;
+        return new Response(
+          JSON.stringify({
+            photos: [
+              {
+                id: 901,
+                width: 1920,
+                height: 1080,
+                alt: "Team working on laptop",
+                photographer: "Ayu Pratama",
+                src: {
+                  medium: "https://images.pexels.com/photos/901/pexels-photo-901.jpeg?w=400",
+                  original: "https://images.pexels.com/photos/901/pexels-photo-901.jpeg",
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.startsWith("https://images.pexels.com/photos/901/")) {
+        return new Response(validJpg.slice(), { status: 200 });
+      }
+      if (u.startsWith("https://images.unsplash.com/photo-svg")) {
+        return new Response(svgBytes.slice(), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const kvUnit = new InMemoryKv();
+    const fallbackRes = await searchStockPhotos(
+      { unsplashAccessKey: "u-key", pexelsApiKey: "p-key" },
+      "team laptop",
+      { fetchFn: fallbackFetch, kv: kvUnit },
+    );
+    expect(unsplashCalls).toBe(1);
+    expect(pexelsCalls).toBe(1);
+    expect(fallbackRes.provider).toBe("pexels");
+    expect(fallbackRes.photos[0]?.fetchUrl).toContain("w=1280");
+    expect(fallbackRes.photos[0]?.fetchUrl).toContain("auto=compress");
+    expect(fallbackRes.photos[0]?.credit).toBe("Ayu Pratama · Pexels");
+
+    // Second identical search hits KV cache without calling upstream again.
+    await searchStockPhotos({ unsplashAccessKey: "u-key", pexelsApiKey: "p-key" }, "team laptop", {
+      fetchFn: fallbackFetch,
+      kv: kvUnit,
+    });
+    expect(pexelsCalls).toBe(1);
+
+    // Download rejects disguised SVG payloads even on CDN URL.
+    expect(
+      await downloadStockImage("https://images.unsplash.com/photo-svg", "unsplash", {
+        fetchFn: fallbackFetch,
+      }),
+    ).toBeNull();
+
+    // API + Job Auto-fill integration test with Unsplash primary results.
+    const aiSlidesWithImages = [
+      { ly: "cover", t: "Green Cities", sub: "Urban plan", imageQuery: "green city skyline" },
+      {
+        ly: "split",
+        t: "Solar Grids",
+        items: ["Rooftop panels", "Local storage"],
+        imageQuery: "solar panels roof",
+      },
+      { ly: "code", t: "Telemetry API", code: "const kw = readGrid()" },
+      { ly: "media", t: "Transit Hub", sub: "Electric bus depot", imageQuery: "electric bus city" },
+      { ly: "end", t: "Thank you" },
+    ];
+    const aiFetchWithStock = (async (input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages?: { role: string; content: string }[];
+      };
+      const user = body.messages?.find((m) => m.role === "user")?.content ?? "";
+      if (user.includes("Create an outline")) {
+        return new Response(
+          JSON.stringify(
+            openAiText(
+              JSON.stringify({
+                slides: aiSlidesWithImages.map((s) => ({ t: s.t, purpose: "p" })),
+              }),
+            ),
+          ),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (user.includes("Write the full deck")) {
+        expect(user).toContain("Stock photos are enabled");
+        return new Response(
+          JSON.stringify(
+            openAiText(
+              JSON.stringify({
+                title: "Green Cities",
+                dlang: "en",
+                template: "minimal",
+                layoutMode: "auto",
+                slides: aiSlidesWithImages,
+              }),
+            ),
+          ),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return generationFetch()(input, init);
+    }) as typeof fetch;
+
+    const unsplashStockFetch = (async (input: string | URL | Request) => {
+      const u = String(input);
+      if (u.startsWith("https://api.unsplash.com/search/photos")) {
+        const q = new URL(u).searchParams.get("query") ?? "city";
+        const slug = q.replace(/\s+/g, "-");
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: `u-${slug}`,
+                width: 1600,
+                height: 1000,
+                alt_description: `Photo of ${q}`,
+                user: { name: "Budi Santoso" },
+                urls: {
+                  small: `https://images.unsplash.com/photo-${slug}?w=400`,
+                  raw: `https://images.unsplash.com/photo-${slug}?ixid=123`,
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.startsWith("https://images.unsplash.com/photo-")) {
+        return new Response(validJpg.slice(), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const h = makeHarness({
+      fetchFn: aiFetchWithStock,
+      stockConfig: { unsplashAccessKey: "u-key" },
+      stockFetchFn: unsplashStockFetch,
+    });
+    const cookie = await login(h.app, "v4-auto@example.com");
+
+    // /stock/search works for signed-in users and validates query.
+    expect((await h.app.request("/stock/search?q=solar")).status).toBe(401);
+    expect((await h.app.request("/stock/search?q=", { headers: { cookie } })).status).toBe(400);
+    const searchRes = await h.app.request("/stock/search?q=solar%20panels", {
+      headers: { cookie },
+    });
+    expect(searchRes.status).toBe(200);
+    const searchBody = await searchRes.json();
+    expect(searchBody.configured).toBe(true);
+    expect(searchBody.provider).toBe("unsplash");
+    expect(searchBody.photos[0].fetchUrl).toContain("w=1280");
+
+    // Generate deck -> auto-fills cover, split, and media with stock assets while stripping imageQuery.
+    const createRes = await h.app.request("/decks", {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        mode: "topic",
+        input: "Green cities transition",
+        slideCount: 5,
+        deckLang: "en",
+        template: "minimal",
+        layoutMode: "auto",
+        source: "free",
+        idempotencyKey: "v4-create",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const { deck, job } = await createRes.json();
+    await h.runJob(job.id);
+    const slidesJobRes = await h.app.request(`/decks/${deck.id}/jobs`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        type: "slides",
+        source: "free",
+        idempotencyKey: "v4-slides",
+      }),
+    });
+    const slidesJob = (await slidesJobRes.json()).job;
+    await h.runJob(slidesJob.id);
+
+    const readyDeck = (
+      await (await h.app.request(`/decks/${deck.id}`, { headers: { cookie } })).json()
+    ).deck;
+    expect(readyDeck.status).toBe("ready");
+    expect(readyDeck.content.slides[0].media.assetId).toBeTruthy();
+    expect(readyDeck.content.slides[0].media.credit).toBe("Budi Santoso · Unsplash");
+    expect(readyDeck.content.slides[0].imageQuery).toBeUndefined();
+    expect(readyDeck.content.slides[1].ly).toBe("split");
+    expect(readyDeck.content.slides[1].media.assetId).toBeTruthy();
+    expect(readyDeck.content.slides[1].imageQuery).toBeUndefined();
+    expect(readyDeck.content.slides[2].ly).toBe("code");
+    expect(readyDeck.content.slides[2].media).toBeUndefined();
+    expect(readyDeck.content.slides[3].ly).toBe("media");
+    expect(readyDeck.content.slides[3].media.assetId).toBeTruthy();
+
+    // Assets list reflects 3 stock assets and /media/:id serves JPEG bytes.
+    const assetsBody = await (
+      await h.app.request(`/decks/${deck.id}/assets`, { headers: { cookie } })
+    ).json();
+    expect(assetsBody.assets).toHaveLength(3);
+    expect(assetsBody.assets[0].source).toBe("unsplash");
+    const firstMedia = await h.app.request(assetsBody.assets[0].url, { headers: { cookie } });
+    expect(firstMedia.status).toBe(200);
+    expect(firstMedia.headers.get("content-type")).toBe("image/jpeg");
+
+    // POST /decks/:id/assets/stock imports searched photo, rejects SSRF host.
+    const ssrfRes = await h.app.request(`/decks/${deck.id}/assets/stock`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        provider: "unsplash",
+        photoId: "evil-1",
+        fetchUrl: "https://127.0.0.1/secret.jpg",
+      }),
+    });
+    expect(ssrfRes.status).toBe(400);
+
+    const picked = searchBody.photos[0];
+    const importRes = await h.app.request(`/decks/${deck.id}/assets/stock`, {
+      method: "POST",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        provider: picked.provider,
+        photoId: picked.id,
+        fetchUrl: picked.fetchUrl,
+        alt: picked.alt,
+        credit: picked.credit,
+      }),
+    });
+    expect(importRes.status).toBe(201);
+    const importBody = await importRes.json();
+    expect(importBody.asset.source).toBe("unsplash");
+    expect(importBody.asset.credit).toBe("Budi Santoso · Unsplash");
+
+    // Graceful degradation: if stock API fails (429/500) during generation, job still succeeds
+    // and unresolved split/media slides downgrade to bullets/callout without broken media.
+    const brokenStockFetch = (async (_input: string | URL | Request) =>
+      new Response("down", { status: 503 })) as typeof fetch;
+    const hFallback = makeHarness({
+      fetchFn: aiFetchWithStock,
+      stockConfig: { unsplashAccessKey: "u-key" },
+      stockFetchFn: brokenStockFetch,
+    });
+    const cookieFb = await login(hFallback.app, "v4-fb@example.com");
+    const fbDeckRes = await hFallback.app.request("/decks", {
+      method: "POST",
+      headers: jsonHeaders(cookieFb),
+      body: JSON.stringify({
+        mode: "topic",
+        input: "Green cities fallback",
+        slideCount: 5,
+        deckLang: "en",
+        template: "minimal",
+        layoutMode: "auto",
+        source: "free",
+        idempotencyKey: "v4-fb-create",
+      }),
+    });
+    const fbCreated = await fbDeckRes.json();
+    await hFallback.runJob(fbCreated.job.id);
+    const fbSlidesJob = (
+      await (
+        await hFallback.app.request(`/decks/${fbCreated.deck.id}/jobs`, {
+          method: "POST",
+          headers: jsonHeaders(cookieFb),
+          body: JSON.stringify({
+            type: "slides",
+            source: "free",
+            idempotencyKey: "v4-fb-slides",
+          }),
+        })
+      ).json()
+    ).job;
+    await hFallback.runJob(fbSlidesJob.id);
+
+    const fbReady = (
+      await (
+        await hFallback.app.request(`/decks/${fbCreated.deck.id}`, {
+          headers: { cookie: cookieFb },
+        })
+      ).json()
+    ).deck;
+    expect(fbReady.status).toBe("ready");
+    expect(fbReady.content.slides[0].ly).toBe("cover");
+    expect(fbReady.content.slides[0].media).toBeUndefined();
+    expect(fbReady.content.slides[0].imageQuery).toBeUndefined();
+    expect(fbReady.content.slides[1].ly).toBe("bullets");
+    expect(fbReady.content.slides[1].items).toEqual(["Rooftop panels", "Local storage"]);
+    expect(fbReady.content.slides[3].ly).toBe("callout");
+    expect(fbReady.content.slides[3].highlight).toBe("Electric bus depot");
   });
 });

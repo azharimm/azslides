@@ -8666,3 +8666,69 @@ body.pg-editor {
   cursor: pointer;
   padding: 0;
 }
+/* Phase V4 Stock photo search grid */
+.ed-stock-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ed-stock-bar .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.ed-stock-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.ed-stock-item {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  padding: 0;
+  background: var(--surface);
+  cursor: pointer;
+}
+.ed-stock-item:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.ed-stock-item:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+.ed-stock-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ed-stock-badge {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.76);
+  color: #fff;
+  font-size: 9px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.ed-stock-spin {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.55);
+  color: #fff;
+}

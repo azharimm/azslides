@@ -1,6 +1,6 @@
 # Development Plan — AzSlides Variety Pack (AI Themes, Rich Layouts & Slide Images)
 
-- **Status:** Phase V1-V3 selesai (`AI Auto Theme + 15 Tema`, `10 Layout Isi Terstruktur`, dan `Gambar Slide + Kompresi + R2`); siap `GO` untuk **Phase V4**
+- **Status:** Phase V1-V4 selesai (`AI Auto Theme + 15 Tema`, `10 Layout Isi Terstruktur`, `Gambar Slide + Kompresi + R2`, dan `Stock Photo Unsplash/Pexels`)
 - **Konteks:** Lanjutan pasca-MVP AzSlides v1.1 (`azslides.azharimm.com`)
 - **Tujuan utama:** Membuat hasil presentasi AI jauh lebih variatif secara visual (warna, gaya, susunan konten, dan gambar) sambil mempertahankan prinsip inti AzSlides: **preview web konsisten, anti-overflow, aman, ringan di Cloudflare Workers, dan ekspor `.pptx` 100% native editable**.
 
