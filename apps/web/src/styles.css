@@ -7434,8 +7434,9 @@ body.pg-editor {
   position: relative;
   overflow: hidden;
   min-height: calc(100vh - 66px);
-  display: grid;
+  display: flex;
   align-items: center;
+  justify-content: center;
   padding: 48px 0 72px;
 }
 .nf-in {
@@ -7637,7 +7638,7 @@ body.pg-editor {
 @media (max-width: 900px) {
   .nf {
     padding: 36px 0 56px;
-    align-items: start;
+    align-items: flex-start;
   }
   .nf-in {
     grid-template-columns: 1fr;
