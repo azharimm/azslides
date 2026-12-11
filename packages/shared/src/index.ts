@@ -11,7 +11,21 @@ export const LIMITS = {
   maxDiagramNodes: 5,
 } as const;
 
-export const LAYOUTS = ["cover", "bullets", "two", "code", "diagram", "quote", "end"] as const;
+export const MIDDLE_LAYOUTS = [
+  "bullets",
+  "two",
+  "code",
+  "diagram",
+  "quote",
+  "stats",
+  "timeline",
+  "table",
+  "cards",
+  "callout",
+] as const;
+export type MiddleLayoutId = (typeof MIDDLE_LAYOUTS)[number];
+
+export const LAYOUTS = ["cover", ...MIDDLE_LAYOUTS, "end"] as const;
 export type LayoutId = (typeof LAYOUTS)[number];
 
 const base = {
@@ -22,7 +36,45 @@ const base = {
 
 const col = z.object({ h: z.string().min(1).max(80), items: z.array(z.string().max(300)).max(6) });
 
-export const slideSchema = z.discriminatedUnion("ly", [
+export const statItemSchema = z.object({
+  value: z.string().min(1).max(32),
+  label: z.string().min(1).max(80),
+  note: z.string().max(140).optional(),
+});
+export type StatItem = z.infer<typeof statItemSchema>;
+
+export const timelineStepSchema = z.object({
+  step: z.string().max(24).optional(),
+  title: z.string().min(1).max(100),
+  detail: z.string().max(200).optional(),
+});
+export type TimelineStep = z.infer<typeof timelineStepSchema>;
+
+export const cardItemSchema = z.object({
+  tag: z.string().max(32).optional(),
+  title: z.string().min(1).max(100),
+  body: z.string().min(1).max(240),
+});
+export type CardItem = z.infer<typeof cardItemSchema>;
+
+function hasUnsafeMarkup(v: unknown): boolean {
+  const prose = (node: unknown): string[] =>
+    typeof node === "string"
+      ? [node]
+      : Array.isArray(node)
+        ? node.flatMap(prose)
+        : node && typeof node === "object"
+          ? Object.entries(node as Record<string, unknown>)
+              .filter(([k]) => k !== "code")
+              .flatMap(([, val]) => prose(val))
+          : [];
+  for (const text of prose(v)) {
+    if (/<\s*script/i.test(text) || /javascript\s*:/i.test(text)) return true;
+  }
+  return false;
+}
+
+const rawSlideSchema = z.discriminatedUnion("ly", [
   z.object({ ...base, ly: z.literal("cover"), sub: z.string().max(300).optional() }),
   z.object({
     ...base,
@@ -50,8 +102,62 @@ export const slideSchema = z.discriminatedUnion("ly", [
     quote: z.string().min(1).max(600),
     by: z.string().max(120).optional(),
   }),
+  z.object({
+    ...base,
+    ly: z.literal("stats"),
+    items: z.array(statItemSchema).min(2).max(4),
+  }),
+  z.object({
+    ...base,
+    ly: z.literal("timeline"),
+    steps: z.array(timelineStepSchema).min(3).max(5),
+  }),
+  z.object({
+    ...base,
+    ly: z.literal("table"),
+    headers: z.array(z.string().min(1).max(60)).min(2).max(4),
+    rows: z
+      .array(z.array(z.string().max(140)).min(2).max(4))
+      .min(2)
+      .max(5),
+    cap: z.string().max(300).optional(),
+  }),
+  z.object({
+    ...base,
+    ly: z.literal("cards"),
+    cards: z.array(cardItemSchema).min(2).max(4),
+  }),
+  z.object({
+    ...base,
+    ly: z.literal("callout"),
+    highlight: z.string().min(1).max(360),
+    points: z.array(z.string().min(1).max(200)).max(3).optional(),
+  }),
   z.object({ ...base, ly: z.literal("end"), sub: z.string().max(300).optional() }),
 ]);
+
+export const slideSchema = rawSlideSchema.superRefine((s, ctx) => {
+  if (hasUnsafeMarkup(s)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Slide text must not contain script markup or javascript: URLs",
+    });
+    return;
+  }
+  if (s.ly === "code" && s.code.split("\n").length > 24) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Code slide exceeds 24 lines",
+    });
+    return;
+  }
+  if (s.ly === "table" && s.rows.some((r) => r.length !== s.headers.length)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Table rows must match header column count",
+    });
+  }
+});
 
 export const deckSchema = z
   .object({
@@ -70,36 +176,11 @@ export const deckSchema = z
       });
       return;
     }
-    // Slide text is data, never markup: reject script-like content in
-    // prose fields. Code blocks are exempt — code is rendered as inert
-    // textbox runs in preview and PPTX, never executed.
-    const prose = (v: unknown): string[] =>
-      typeof v === "string"
-        ? [v]
-        : Array.isArray(v)
-          ? v.flatMap(prose)
-          : v && typeof v === "object"
-            ? Object.entries(v as Record<string, unknown>)
-                .filter(([k]) => k !== "code")
-                .flatMap(([, val]) => prose(val))
-            : [];
-    for (const text of prose(deck)) {
-      if (/<\s*script/i.test(text) || /javascript\s*:/i.test(text)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Slide text must not contain script markup or javascript: URLs",
-        });
-        return;
-      }
-    }
-    for (const s of deck.slides) {
-      if (s.ly === "code" && s.code.split("\n").length > 24) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Code slide exceeds 24 lines",
-        });
-        return;
-      }
+    if (hasUnsafeMarkup({ title: deck.title })) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Slide text must not contain script markup or javascript: URLs",
+      });
     }
   });
 
@@ -126,9 +207,6 @@ export type OutlineEdit = z.infer<typeof outlineEditSchema>;
 export function countChars(text: string): number {
   return Array.from(text).length;
 }
-
-export const MIDDLE_LAYOUTS = ["bullets", "two", "code", "diagram", "quote"] as const;
-export type MiddleLayoutId = (typeof MIDDLE_LAYOUTS)[number];
 
 /** Input for creating a new deck (Phase 4). Validated again server-side. */
 export const createDeckInputSchema = z.object({

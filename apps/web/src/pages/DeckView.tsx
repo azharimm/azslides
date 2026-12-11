@@ -39,9 +39,14 @@ import { jobErrorText } from "./NewDeck.tsx";
 const LAYOUT_BUTTONS: { ly: DeckSlide["ly"]; icon: IconName; labelKey: StringKey }[] = [
   { ly: "cover", icon: "presentation", labelKey: "layout.cover" },
   { ly: "bullets", icon: "list", labelKey: "editor.points" },
+  { ly: "two", icon: "columns-2", labelKey: "layout.two" },
+  { ly: "stats", icon: "bar-chart-3", labelKey: "layout.stats" },
+  { ly: "timeline", icon: "git-commit-horizontal", labelKey: "layout.timeline" },
+  { ly: "table", icon: "table-2", labelKey: "layout.table" },
+  { ly: "cards", icon: "layout-grid", labelKey: "layout.cards" },
+  { ly: "callout", icon: "megaphone", labelKey: "layout.callout" },
   { ly: "code", icon: "code", labelKey: "layout.code" },
   { ly: "diagram", icon: "workflow", labelKey: "layout.diagram" },
-  { ly: "two", icon: "columns-2", labelKey: "layout.two" },
   { ly: "quote", icon: "text-quote", labelKey: "editor.quote" },
   { ly: "end", icon: "flag", labelKey: "layout.end" },
 ];
@@ -62,13 +67,53 @@ interface Toast {
 
 function slideLines(s: DeckSlide): string[] {
   const out: string[] = [];
-  if (s.items) out.push(...s.items);
-  if (s.cols) for (const c of s.cols) out.push(c.h, ...c.items);
-  if (s.code) out.push(...s.code.split("\n"));
-  if (s.nodes) out.push(...s.nodes);
-  if (s.edges) out.push(...s.edges);
-  if (s.quote) out.push(s.quote);
-  if (s.sub) out.push(s.sub);
+  switch (s.ly) {
+    case "cover":
+    case "end":
+      if (s.sub) out.push(s.sub);
+      break;
+    case "bullets":
+      if (s.p) out.push(s.p);
+      out.push(...s.items);
+      break;
+    case "two":
+      for (const c of s.cols) out.push(c.h, ...c.items);
+      break;
+    case "code":
+      out.push(...s.code.split("\n"));
+      break;
+    case "diagram":
+      out.push(...s.nodes, ...s.edges);
+      if (s.cap) out.push(s.cap);
+      break;
+    case "quote":
+      out.push(s.quote);
+      if (s.by) out.push(s.by);
+      break;
+    case "stats":
+      for (const it of s.items) {
+        out.push(`${it.value} ${it.label}`);
+        if (it.note) out.push(it.note);
+      }
+      break;
+    case "timeline":
+      for (const st of s.steps) {
+        out.push(st.title);
+        if (st.detail) out.push(st.detail);
+      }
+      break;
+    case "table":
+      out.push(s.headers.join(" | "));
+      for (const r of s.rows) out.push(r.join(" | "));
+      break;
+    case "cards":
+      for (const c of s.cards) out.push(c.title, c.body);
+      break;
+    case "callout":
+      out.push(s.highlight);
+      if (s.points) out.push(...s.points);
+      break;
+  }
   return out;
 }
 
@@ -80,68 +125,231 @@ function isSaveable(content: DeckContent): boolean {
   for (const s of content.slides) {
     if (!s.t.trim()) return false;
     if (s.ly === "bullets") {
-      const items = s.items ?? [];
-      if (items.length < 1 || items.some((x) => !x.trim())) return false;
-    }
-    if (s.ly === "code" && !(s.code ?? "").trim()) return false;
-    if (s.ly === "quote" && !(s.quote ?? "").trim()) return false;
-    if (s.ly === "diagram") {
-      const nodes = s.nodes ?? [];
-      const edges = s.edges ?? [];
-      if (nodes.length < 2 || nodes.length > 5 || nodes.some((x) => !x.trim())) return false;
-      if (edges.length !== nodes.length - 1) return false;
-    }
-    if (s.ly === "two") {
-      const cols = s.cols ?? [];
-      if (cols.length !== 2 || cols.some((c) => !c.h.trim() || c.items.some((x) => !x.trim())))
+      if (s.items.length < 1 || s.items.some((x) => !x.trim())) return false;
+    } else if (s.ly === "code" && !s.code.trim()) {
+      return false;
+    } else if (s.ly === "quote" && !s.quote.trim()) {
+      return false;
+    } else if (s.ly === "diagram") {
+      if (s.nodes.length < 2 || s.nodes.length > 5 || s.nodes.some((x) => !x.trim())) return false;
+      if (s.edges.length !== s.nodes.length - 1) return false;
+    } else if (s.ly === "two") {
+      if (s.cols.length !== 2 || s.cols.some((c) => !c.h.trim() || c.items.some((x) => !x.trim())))
         return false;
+    } else if (s.ly === "stats") {
+      if (s.items.length < 2 || s.items.length > 4) return false;
+      if (s.items.some((x) => !x.value.trim() || !x.label.trim())) return false;
+    } else if (s.ly === "timeline") {
+      if (s.steps.length < 3 || s.steps.length > 5) return false;
+      if (s.steps.some((x) => !x.title.trim())) return false;
+    } else if (s.ly === "table") {
+      if (s.headers.length < 2 || s.headers.length > 4 || s.headers.some((h) => !h.trim()))
+        return false;
+      if (
+        s.rows.length < 2 ||
+        s.rows.length > 5 ||
+        s.rows.some((r) => r.length !== s.headers.length)
+      )
+        return false;
+    } else if (s.ly === "cards") {
+      if (s.cards.length < 2 || s.cards.length > 4) return false;
+      if (s.cards.some((c) => !c.title.trim() || !c.body.trim())) return false;
+    } else if (s.ly === "callout") {
+      if (!s.highlight.trim()) return false;
+      if ((s.points ?? []).length > 3 || (s.points ?? []).some((p) => !p.trim())) return false;
     }
   }
   return true;
+}
+
+function extractLines(base: DeckSlide): string[] {
+  switch (base.ly) {
+    case "bullets":
+      return base.items;
+    case "two":
+      return base.cols.flatMap((c) => c.items);
+    case "cards":
+      return base.cards.map((c) => `${c.title}: ${c.body}`);
+    case "timeline":
+      return base.steps.map((st) => (st.detail ? `${st.title}: ${st.detail}` : st.title));
+    case "stats":
+      return base.items.map((it) => `${it.value} — ${it.label}`);
+    case "callout":
+      return [base.highlight, ...(base.points ?? [])];
+    case "diagram":
+      return base.nodes;
+    case "quote":
+      return [base.quote];
+    default:
+      return [];
+  }
 }
 
 function defaultSlideFor(ly: DeckSlide["ly"], base: DeckSlide, deckLang: "en" | "id"): DeckSlide {
   const common = { kick: base.kick, t: base.t, notes: base.notes };
   const point = deckLang === "id" ? "Poin baru" : "New point";
   const col = deckLang === "id" ? "Kolom" : "Column";
+  const lines = extractLines(base).filter((x) => x.trim().length > 0);
+
   switch (ly) {
     case "cover":
     case "end":
-      return { ...common, ly, sub: base.sub ?? "" };
+      return { ...common, ly, sub: base.ly === "cover" || base.ly === "end" ? base.sub : "" };
     case "bullets":
-      return { ...common, ly, items: base.items?.length ? base.items : [point] };
+      return { ...common, ly, items: lines.length ? lines.slice(0, 8) : [point] };
     case "two":
+      if (base.ly === "two") return { ...common, ly, cols: base.cols };
+      if (base.ly === "table" && base.headers.length >= 2) {
+        return {
+          ...common,
+          ly,
+          cols: [
+            {
+              h: base.headers[0] ?? `${col} 1`,
+              items: base.rows.map((r) => r[0] || point).slice(0, 6),
+            },
+            {
+              h: base.headers[1] ?? `${col} 2`,
+              items: base.rows.map((r) => r[1] || point).slice(0, 6),
+            },
+          ],
+        };
+      }
       return {
         ...common,
         ly,
-        cols: base.cols?.length
-          ? base.cols
-          : [
-              { h: `${col} 1`, items: [point] },
-              { h: `${col} 2`, items: [point] },
-            ],
+        cols: [
+          { h: `${col} 1`, items: lines.slice(0, 3).length ? lines.slice(0, 3) : [point] },
+          { h: `${col} 2`, items: lines.slice(3, 6).length ? lines.slice(3, 6) : [point] },
+        ],
       };
     case "code":
       return {
         ...common,
         ly,
-        code: base.code ?? `// ${deckLang === "id" ? "contoh" : "example"}`,
+        code: base.ly === "code" ? base.code : `// ${deckLang === "id" ? "contoh" : "example"}`,
       };
-    case "diagram":
-      return {
-        ...common,
-        ly,
-        nodes:
-          base.nodes && base.nodes.length >= 2
-            ? base.nodes
+    case "diagram": {
+      const nodes =
+        base.ly === "diagram"
+          ? base.nodes
+          : lines.length >= 2
+            ? lines.slice(0, 4).map((x) => x.slice(0, 40))
             : [
                 deckLang === "id" ? "Langkah 1" : "Step 1",
                 deckLang === "id" ? "Langkah 2" : "Step 2",
-              ],
-        edges: base.edges?.length ? base.edges : [""],
-      };
+              ];
+      const edges =
+        base.ly === "diagram" ? base.edges : Array.from({ length: nodes.length - 1 }, () => "");
+      return { ...common, ly, nodes, edges };
+    }
     case "quote":
-      return { ...common, ly, quote: base.quote ?? base.t, by: base.by };
+      return {
+        ...common,
+        ly,
+        quote:
+          base.ly === "quote"
+            ? base.quote
+            : base.ly === "callout"
+              ? base.highlight
+              : (lines[0] ?? base.t),
+        by: base.ly === "quote" ? base.by : undefined,
+      };
+    case "stats":
+      if (base.ly === "stats") return { ...common, ly, items: base.items };
+      return {
+        ...common,
+        ly,
+        items: [
+          {
+            value: "01",
+            label: (lines[0] ?? (deckLang === "id" ? "Metrik utama" : "Key metric")).slice(0, 60),
+          },
+          {
+            value: "02",
+            label: (lines[1] ?? (deckLang === "id" ? "Metrik kedua" : "Second metric")).slice(
+              0,
+              60,
+            ),
+          },
+        ],
+      };
+    case "timeline": {
+      if (base.ly === "timeline") return { ...common, ly, steps: base.steps };
+      const stepWord = deckLang === "id" ? "Tahap" : "Step";
+      const src =
+        base.ly === "cards"
+          ? base.cards.map((c) => ({ title: c.title, detail: c.body }))
+          : lines.map((l) => ({ title: l.slice(0, 80), detail: undefined }));
+      const steps = Array.from({ length: Math.min(5, Math.max(3, src.length)) }, (_, i) => ({
+        step: String(i + 1).padStart(2, "0"),
+        title: src[i]?.title || `${stepWord} ${i + 1}`,
+        detail: src[i]?.detail,
+      }));
+      return { ...common, ly, steps };
+    }
+    case "table": {
+      if (base.ly === "table") return { ...common, ly, headers: base.headers, rows: base.rows };
+      if (base.ly === "two") {
+        const len = Math.max(
+          2,
+          Math.min(5, Math.max(base.cols[0].items.length, base.cols[1].items.length)),
+        );
+        return {
+          ...common,
+          ly,
+          headers: [base.cols[0].h, base.cols[1].h],
+          rows: Array.from({ length: len }, (_, i) => [
+            base.cols[0].items[i] ?? "",
+            base.cols[1].items[i] ?? "",
+          ]),
+        };
+      }
+      const hdr = deckLang === "id" ? ["Aspek", "Keterangan"] : ["Aspect", "Detail"];
+      return {
+        ...common,
+        ly,
+        headers: hdr,
+        rows: [
+          [lines[0]?.slice(0, 50) || `${col} 1`, lines[1]?.slice(0, 80) || point],
+          [lines[2]?.slice(0, 50) || `${col} 2`, lines[3]?.slice(0, 80) || point],
+        ],
+      };
+    }
+    case "cards": {
+      if (base.ly === "cards") return { ...common, ly, cards: base.cards };
+      const cardLabel = deckLang === "id" ? "Kartu" : "Card";
+      const src =
+        base.ly === "timeline"
+          ? base.steps.map((st) => ({
+              tag: st.step,
+              title: st.title,
+              body: st.detail || st.title,
+            }))
+          : lines.map((l, i) => ({
+              tag: undefined,
+              title: l.slice(0, 60) || `${cardLabel} ${i + 1}`,
+              body: l.length > 60 ? l : point,
+            }));
+      const cards = Array.from({ length: Math.min(4, Math.max(2, src.length)) }, (_, i) => ({
+        tag: src[i]?.tag,
+        title: src[i]?.title || `${cardLabel} ${i + 1}`,
+        body: src[i]?.body || point,
+      }));
+      return { ...common, ly, cards };
+    }
+    case "callout":
+      if (base.ly === "callout")
+        return { ...common, ly, highlight: base.highlight, points: base.points };
+      if (base.ly === "quote") {
+        return { ...common, ly, highlight: base.quote, points: base.by ? [base.by] : undefined };
+      }
+      return {
+        ...common,
+        ly,
+        highlight: lines[0] ?? base.t,
+        points: lines.slice(1, 4).length ? lines.slice(1, 4) : undefined,
+      };
   }
 }
 
@@ -1365,6 +1573,460 @@ export function DeckViewPage() {
                       </div>
                     ))
                   : null}
+
+                {slide.ly === "stats" ? (
+                  <div className="blk">
+                    <span className="label">{t(lang, "editor.statsItems")}</span>
+                    {slide.items.map((st, si) => (
+                      <div
+                        // biome-ignore lint/suspicious/noArrayIndexKey: ordered metric cards
+                        key={si}
+                        className="card"
+                        style={{ padding: 10, display: "grid", gap: 6 }}
+                      >
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            className="input"
+                            style={{ flex: "0 0 92px" }}
+                            placeholder={t(lang, "editor.statValue")}
+                            aria-label={`${t(lang, "editor.statValue")} ${si + 1}`}
+                            value={st.value}
+                            onChange={(e) =>
+                              updateSlide({
+                                ...slide,
+                                items: slide.items.map((x, xi) =>
+                                  xi === si ? { ...x, value: e.target.value } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <input
+                            className="input"
+                            style={{ flex: 1 }}
+                            placeholder={t(lang, "editor.statLabel")}
+                            aria-label={`${t(lang, "editor.statLabel")} ${si + 1}`}
+                            value={st.label}
+                            onChange={(e) =>
+                              updateSlide({
+                                ...slide,
+                                items: slide.items.map((x, xi) =>
+                                  xi === si ? { ...x, label: e.target.value } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn icon sm ghost"
+                            aria-label={t(lang, "editor.removePoint")}
+                            disabled={slide.items.length <= 2}
+                            onClick={() =>
+                              updateSlide({
+                                ...slide,
+                                items: slide.items.filter((_, xi) => xi !== si),
+                              })
+                            }
+                          >
+                            <Icon name="x" size="sm" />
+                          </button>
+                        </div>
+                        <input
+                          className="input"
+                          placeholder={t(lang, "editor.statNote")}
+                          aria-label={`${t(lang, "editor.statNote")} ${si + 1}`}
+                          value={st.note ?? ""}
+                          onChange={(e) =>
+                            updateSlide({
+                              ...slide,
+                              items: slide.items.map((x, xi) =>
+                                xi === si ? { ...x, note: e.target.value || undefined } : x,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      style={{ justifySelf: "start" }}
+                      disabled={slide.items.length >= 4}
+                      onClick={() =>
+                        updateSlide({
+                          ...slide,
+                          items: [
+                            ...slide.items,
+                            { value: "0%", label: t(lang, "editor.statLabel") },
+                          ],
+                        })
+                      }
+                    >
+                      <Icon name="plus" size="sm" />
+                      {t(lang, "editor.addStat")}
+                    </button>
+                  </div>
+                ) : null}
+
+                {slide.ly === "timeline" ? (
+                  <div className="blk">
+                    <span className="label">{t(lang, "editor.timelineSteps")}</span>
+                    {slide.steps.map((st, si) => (
+                      <div
+                        // biome-ignore lint/suspicious/noArrayIndexKey: ordered timeline steps
+                        key={si}
+                        className="card"
+                        style={{ padding: 10, display: "grid", gap: 6 }}
+                      >
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            className="input"
+                            style={{ flex: "0 0 68px" }}
+                            placeholder={t(lang, "editor.stepBadge")}
+                            aria-label={`${t(lang, "editor.stepBadge")} ${si + 1}`}
+                            value={st.step ?? ""}
+                            onChange={(e) =>
+                              updateSlide({
+                                ...slide,
+                                steps: slide.steps.map((x, xi) =>
+                                  xi === si ? { ...x, step: e.target.value || undefined } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <input
+                            className="input"
+                            style={{ flex: 1 }}
+                            placeholder={t(lang, "editor.stepTitle")}
+                            aria-label={`${t(lang, "editor.stepTitle")} ${si + 1}`}
+                            value={st.title}
+                            onChange={(e) =>
+                              updateSlide({
+                                ...slide,
+                                steps: slide.steps.map((x, xi) =>
+                                  xi === si ? { ...x, title: e.target.value } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn icon sm ghost"
+                            aria-label={t(lang, "editor.removePoint")}
+                            disabled={slide.steps.length <= 3}
+                            onClick={() =>
+                              updateSlide({
+                                ...slide,
+                                steps: slide.steps.filter((_, xi) => xi !== si),
+                              })
+                            }
+                          >
+                            <Icon name="x" size="sm" />
+                          </button>
+                        </div>
+                        <input
+                          className="input"
+                          placeholder={t(lang, "editor.stepDetail")}
+                          aria-label={`${t(lang, "editor.stepDetail")} ${si + 1}`}
+                          value={st.detail ?? ""}
+                          onChange={(e) =>
+                            updateSlide({
+                              ...slide,
+                              steps: slide.steps.map((x, xi) =>
+                                xi === si ? { ...x, detail: e.target.value || undefined } : x,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      style={{ justifySelf: "start" }}
+                      disabled={slide.steps.length >= 5}
+                      onClick={() =>
+                        updateSlide({
+                          ...slide,
+                          steps: [
+                            ...slide.steps,
+                            {
+                              step: String(slide.steps.length + 1).padStart(2, "0"),
+                              title: `${t(lang, "editor.step")} ${slide.steps.length + 1}`,
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Icon name="plus" size="sm" />
+                      {t(lang, "editor.addStep")}
+                    </button>
+                  </div>
+                ) : null}
+
+                {slide.ly === "table" ? (
+                  <>
+                    <div className="blk">
+                      <span className="label">{t(lang, "editor.tableHeaders")}</span>
+                      <div className="items">
+                        {slide.headers.map((h, ci) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: positional column headers
+                          <div key={ci} className="itm">
+                            <span className="h mono tiny">{ci + 1}</span>
+                            <input
+                              className="input"
+                              value={h}
+                              aria-label={`${t(lang, "editor.column")} ${ci + 1}`}
+                              onChange={(e) =>
+                                updateSlide({
+                                  ...slide,
+                                  headers: slide.headers.map((x, xi) =>
+                                    xi === ci ? e.target.value : x,
+                                  ),
+                                })
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btn icon sm ghost"
+                              aria-label={t(lang, "editor.removePoint")}
+                              disabled={slide.headers.length <= 2}
+                              onClick={() =>
+                                updateSlide({
+                                  ...slide,
+                                  headers: slide.headers.filter((_, xi) => xi !== ci),
+                                  rows: slide.rows.map((r) => r.filter((_, xi) => xi !== ci)),
+                                })
+                              }
+                            >
+                              <Icon name="x" size="sm" />
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          style={{ justifySelf: "start" }}
+                          disabled={slide.headers.length >= 4}
+                          onClick={() =>
+                            updateSlide({
+                              ...slide,
+                              headers: [
+                                ...slide.headers,
+                                `${t(lang, "editor.column")} ${slide.headers.length + 1}`,
+                              ],
+                              rows: slide.rows.map((r) => [...r, ""]),
+                            })
+                          }
+                        >
+                          <Icon name="plus" size="sm" />
+                          {t(lang, "editor.addColumn")}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="blk">
+                      <span className="label">{t(lang, "editor.tableRows")}</span>
+                      {slide.rows.map((row, ri) => (
+                        <div
+                          // biome-ignore lint/suspicious/noArrayIndexKey: positional table rows
+                          key={ri}
+                          className="card"
+                          style={{ padding: 10, display: "grid", gap: 6 }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                            }}
+                          >
+                            <span className="tiny muted mono">#{ri + 1}</span>
+                            <button
+                              type="button"
+                              className="btn icon sm ghost"
+                              aria-label={t(lang, "editor.removePoint")}
+                              disabled={slide.rows.length <= 2}
+                              onClick={() =>
+                                updateSlide({
+                                  ...slide,
+                                  rows: slide.rows.filter((_, xi) => xi !== ri),
+                                })
+                              }
+                            >
+                              <Icon name="x" size="sm" />
+                            </button>
+                          </div>
+                          {slide.headers.map((h, ci) => (
+                            <input
+                              // biome-ignore lint/suspicious/noArrayIndexKey: positional table cell
+                              key={ci}
+                              className="input"
+                              placeholder={h}
+                              aria-label={`${h || ci + 1} #${ri + 1}`}
+                              value={row[ci] ?? ""}
+                              onChange={(e) =>
+                                updateSlide({
+                                  ...slide,
+                                  rows: slide.rows.map((r, rxi) =>
+                                    rxi === ri
+                                      ? r.map((c, cxi) => (cxi === ci ? e.target.value : c))
+                                      : r,
+                                  ),
+                                })
+                              }
+                            />
+                          ))}
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        style={{ justifySelf: "start" }}
+                        disabled={slide.rows.length >= 5}
+                        onClick={() =>
+                          updateSlide({
+                            ...slide,
+                            rows: [...slide.rows, slide.headers.map(() => "")],
+                          })
+                        }
+                      >
+                        <Icon name="plus" size="sm" />
+                        {t(lang, "editor.addRow")}
+                      </button>
+                    </div>
+                    <EditorTextField
+                      id="ed-tbl-cap"
+                      label={t(lang, "editor.caption")}
+                      value={slide.cap ?? ""}
+                      onChange={(v) => updateSlide({ ...slide, cap: v || undefined })}
+                    />
+                  </>
+                ) : null}
+
+                {slide.ly === "cards" ? (
+                  <div className="blk">
+                    <span className="label">{t(lang, "editor.cards")}</span>
+                    {slide.cards.map((c, ci) => (
+                      <div
+                        // biome-ignore lint/suspicious/noArrayIndexKey: ordered feature cards
+                        key={ci}
+                        className="card"
+                        style={{ padding: 10, display: "grid", gap: 6 }}
+                      >
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <input
+                            className="input"
+                            style={{ flex: "0 0 92px" }}
+                            placeholder={t(lang, "editor.cardTag")}
+                            aria-label={`${t(lang, "editor.cardTag")} ${ci + 1}`}
+                            value={c.tag ?? ""}
+                            onChange={(e) =>
+                              updateSlide({
+                                ...slide,
+                                cards: slide.cards.map((x, xi) =>
+                                  xi === ci ? { ...x, tag: e.target.value || undefined } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <input
+                            className="input"
+                            style={{ flex: 1 }}
+                            placeholder={t(lang, "editor.cardTitle")}
+                            aria-label={`${t(lang, "editor.cardTitle")} ${ci + 1}`}
+                            value={c.title}
+                            onChange={(e) =>
+                              updateSlide({
+                                ...slide,
+                                cards: slide.cards.map((x, xi) =>
+                                  xi === ci ? { ...x, title: e.target.value } : x,
+                                ),
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn icon sm ghost"
+                            aria-label={t(lang, "editor.removePoint")}
+                            disabled={slide.cards.length <= 2}
+                            onClick={() =>
+                              updateSlide({
+                                ...slide,
+                                cards: slide.cards.filter((_, xi) => xi !== ci),
+                              })
+                            }
+                          >
+                            <Icon name="x" size="sm" />
+                          </button>
+                        </div>
+                        <textarea
+                          className="textarea"
+                          rows={2}
+                          placeholder={t(lang, "editor.cardBody")}
+                          aria-label={`${t(lang, "editor.cardBody")} ${ci + 1}`}
+                          value={c.body}
+                          onChange={(e) =>
+                            updateSlide({
+                              ...slide,
+                              cards: slide.cards.map((x, xi) =>
+                                xi === ci ? { ...x, body: e.target.value } : x,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      style={{ justifySelf: "start" }}
+                      disabled={slide.cards.length >= 4}
+                      onClick={() =>
+                        updateSlide({
+                          ...slide,
+                          cards: [
+                            ...slide.cards,
+                            {
+                              title: `${t(lang, "editor.cards")} ${slide.cards.length + 1}`,
+                              body: t(lang, "editor.newPoint"),
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      <Icon name="plus" size="sm" />
+                      {t(lang, "editor.addCard")}
+                    </button>
+                  </div>
+                ) : null}
+
+                {slide.ly === "callout" ? (
+                  <>
+                    <div className="field">
+                      <label className="label" htmlFor="ed-highlight">
+                        {t(lang, "editor.highlight")}
+                      </label>
+                      <textarea
+                        id="ed-highlight"
+                        className="textarea"
+                        rows={3}
+                        value={slide.highlight}
+                        onChange={(e) => updateSlide({ ...slide, highlight: e.target.value })}
+                      />
+                    </div>
+                    <ItemsEditor
+                      label={t(lang, "editor.supportingPoints")}
+                      ariaPrefix={t(lang, "editor.supportingPoints")}
+                      items={slide.points ?? []}
+                      minItems={0}
+                      maxItems={3}
+                      addLabel={t(lang, "editor.addPoint")}
+                      removeLabel={t(lang, "editor.removePoint")}
+                      onChange={(points) =>
+                        updateSlide({ ...slide, points: points.length ? points : undefined })
+                      }
+                    />
+                  </>
+                ) : null}
 
                 <div
                   style={{

@@ -164,4 +164,102 @@ describe("pptx engine (spike)", () => {
       expect(bytes[0]).toBe(0x50);
     }
   });
+
+  test("Phase V2: validates and builds PPTX for stats, timeline, table, cards, and callout", async () => {
+    const v2Deck: DeckDocument = {
+      title: "AzSlides V2 Layouts",
+      dlang: "en",
+      template: "minimal",
+      layoutMode: "auto",
+      slides: [
+        { ly: "cover", t: "AzSlides V2", sub: "Rich structured layouts" },
+        {
+          ly: "stats",
+          kick: "Metrics",
+          t: "Impact at a glance",
+          items: [
+            { value: "10", label: "Body layouts", note: "Up from 5" },
+            { value: "100%", label: "Editable PPTX" },
+            { value: "0", label: "Server browsers", note: "Runs in browser" },
+          ],
+          notes: "Stats speaker notes",
+        },
+        {
+          ly: "timeline",
+          kick: "Roadmap",
+          t: "Four phases",
+          steps: [
+            { step: "V1", title: "AI Themes", detail: "Auto palette + 15 presets" },
+            { step: "V2", title: "Rich Layouts", detail: "5 structured blocks" },
+            { step: "V3", title: "Slide Images", detail: "Upload + R2 compression" },
+            { step: "V4", title: "Stock Photos", detail: "Unsplash & Pexels" },
+          ],
+        },
+        {
+          ly: "table",
+          kick: "Compare",
+          t: "Before and after V2",
+          headers: ["Aspect", "V1", "V2"],
+          rows: [
+            ["Body layouts", "5 types", "10 types"],
+            ["Comparisons", "2 columns only", "Native table + 2 cols"],
+            ["Metrics", "Plain bullets", "KPI stat cards"],
+          ],
+          cap: "All elements remain editable in PowerPoint.",
+        },
+        {
+          ly: "cards",
+          kick: "Pillars",
+          t: "Core strengths",
+          cards: [
+            { tag: "Fast", title: "Zero Chromium", body: "Exports directly in the browser." },
+            { tag: "Safe", title: "Schema Checked", body: "Prevents markup injection." },
+            { tag: "Native", title: "Real Shapes", body: "Tables and cards are editable." },
+          ],
+        },
+        {
+          ly: "callout",
+          kick: "Takeaway",
+          t: "Why structure wins",
+          highlight: "Structured layouts deliver rich visual variety without broken overlaps.",
+          points: ["Predictable spacing", "Editable tables", "Works offline in PowerPoint"],
+        },
+        { ly: "end", t: "Thank you", sub: "Questions?" },
+      ],
+    };
+
+    expect(deckSchema.safeParse(v2Deck).success).toBe(true);
+
+    // Mismatched table row length must fail schema validation.
+    const badTable = {
+      ...v2Deck,
+      slides: v2Deck.slides.map((s) =>
+        s.ly === "table" ? { ...s, rows: [["Only one cell"]] } : s,
+      ),
+    };
+    expect(deckSchema.safeParse(badTable).success).toBe(false);
+
+    // XSS attempt inside new layout fields must fail schema validation.
+    const badXss = {
+      ...v2Deck,
+      slides: v2Deck.slides.map((s) =>
+        s.ly === "callout" ? { ...s, highlight: "<script>alert(1)</script>" } : s,
+      ),
+    };
+    expect(deckSchema.safeParse(badXss).success).toBe(false);
+
+    for (const template of [
+      "minimal",
+      "technical",
+      "editorial",
+      "lesson",
+      "pitch",
+      "ocean",
+    ] as const) {
+      const bytes = await deckToPptxBytes({ ...v2Deck, template });
+      expect(bytes.length).toBeGreaterThan(20_000);
+      expect(bytes[0]).toBe(0x50);
+      expect(bytes[1]).toBe(0x4b);
+    }
+  });
 });

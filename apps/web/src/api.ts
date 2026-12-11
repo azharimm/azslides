@@ -2,6 +2,8 @@ import type {
   CreateTemplateChoice,
   DeckTemplateChoice,
   DeckTemplateId,
+  LayoutId,
+  SlideBlock,
   ThemeTokens,
 } from "@azslides/shared";
 import type { Lang } from "./i18n.ts";
@@ -132,7 +134,7 @@ export const apiGetUsage = () => aiFetch<AiUsage>("/ai/usage");
 
 export type DeckTemplate = DeckTemplateId;
 export type { CreateTemplateChoice, DeckTemplateChoice, ThemeTokens };
-export type SlideLayout = "cover" | "bullets" | "two" | "code" | "diagram" | "quote" | "end";
+export type SlideLayout = LayoutId;
 
 export interface OutlineItem {
   t: string;
@@ -140,23 +142,7 @@ export interface OutlineItem {
   ly?: SlideLayout;
 }
 
-export interface DeckSlide {
-  ly: SlideLayout;
-  kick?: string;
-  t: string;
-  notes?: string;
-  sub?: string;
-  p?: string;
-  items?: string[];
-  cols?: { h: string; items: string[] }[];
-  code?: string;
-  lang?: string;
-  nodes?: string[];
-  edges?: string[];
-  cap?: string;
-  quote?: string;
-  by?: string;
-}
+export type DeckSlide = SlideBlock;
 
 export interface DeckContent {
   title: string;

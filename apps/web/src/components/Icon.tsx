@@ -5,6 +5,7 @@ import {
   ArrowUp,
   BadgeCheck,
   Ban,
+  BarChart3,
   BookOpen,
   Check,
   ChevronDown,
@@ -32,6 +33,7 @@ import {
   Flag,
   FolderOpen,
   Gauge,
+  GitCommitHorizontal,
   GripVertical,
   HardDrive,
   Hourglass,
@@ -50,6 +52,7 @@ import {
   LogOut,
   type LucideIcon,
   Maximize,
+  Megaphone,
   MessageSquareText,
   Minimize2,
   Monitor,
@@ -78,6 +81,7 @@ import {
   SquareSplitHorizontal,
   Sun,
   SunMoon,
+  Table2,
   TextQuote,
   Timer,
   TimerOff,
@@ -183,6 +187,10 @@ const ICONS = {
   palette: Palette,
   shuffle: Shuffle,
   library: Library,
+  "bar-chart-3": BarChart3,
+  "git-commit-horizontal": GitCommitHorizontal,
+  "table-2": Table2,
+  megaphone: Megaphone,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

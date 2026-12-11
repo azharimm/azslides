@@ -111,11 +111,19 @@ export interface DeckInput {
 }
 
 const LAYOUT_SPEC =
-  'Each slide: {"ly": one of cover|bullets|two|code|diagram|quote|end, "kick": short mono label, "t": title, "notes": speaker notes}. ' +
-  'cover/end add "sub". bullets adds "items":[...short points] and optional "p". ' +
+  'Each slide: {"ly": one of cover|bullets|two|code|diagram|quote|stats|timeline|table|cards|callout|end, "kick": short mono label, "t": title, "notes": speaker notes}. ' +
+  'cover/end add "sub". ' +
+  'bullets adds "items":[...short points] and optional "p". ' +
   'two adds "cols":[{"h":heading,"items":[...]},{"h":...,"items":[...]}]. ' +
-  'code adds "code" and optional "lang". diagram adds "nodes":[2-5 short labels], "edges":[labels between nodes], optional "cap". ' +
-  'quote adds "quote" and optional "by". First slide cover, last slide end. Keep text short enough to fit one slide.';
+  'code adds "code" and optional "lang". ' +
+  'diagram adds "nodes":[2-5 short labels], "edges":[labels between nodes], optional "cap". ' +
+  'quote adds "quote" and optional "by". ' +
+  'stats adds "items":[{"value":"KPI/metric","label":"metric name","note":"optional short context"}] (2-4 cards; use only numbers/facts from source). ' +
+  'timeline adds "steps":[{"step":"01 or phase","title":"step title","detail":"optional short detail"}] (3-5 steps; use for sequences/roadmaps/processes). ' +
+  'table adds "headers":[2-4 column titles], "rows":[[...exact same length as headers]] (2-5 rows), optional "cap". ' +
+  'cards adds "cards":[{"tag":"optional short tag","title":"card title","body":"1-2 short sentences"}] (2-4 cards; use for features/pillars/concepts). ' +
+  'callout adds "highlight":"one key takeaway statement", optional "points":[1-3 short supporting points]. ' +
+  "First slide cover, last slide end. Prefer structured variety (stats, timeline, table, cards, callout) over repeating bullets, and keep text short enough to fit one slide.";
 
 export async function generateDeck(
   creds: ProviderCreds,

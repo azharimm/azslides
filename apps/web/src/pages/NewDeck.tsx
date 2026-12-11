@@ -1,4 +1,9 @@
-import { type CreateTemplateChoice, getPresetTokens, isCoreTemplate } from "@azslides/shared";
+import {
+  type CreateTemplateChoice,
+  getPresetTokens,
+  isCoreTemplate,
+  MIDDLE_LAYOUTS,
+} from "@azslides/shared";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -34,21 +39,20 @@ import { type Lang, STRINGS, type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
 const MAX_CHARS = 12_000;
-const MIDDLE_LAYOUTS: SlideLayout[] = ["bullets", "two", "code", "diagram", "quote"];
 const ACTIVE = ["queued", "outlining", "writing", "validating"];
 
-/** Design preview layout cycle (new.js AUTO_LY) for auto decks without a per-slide override. */
+/** Preview layout cycle for auto decks without a per-slide override. */
 const AUTO_LY: SlideLayout[] = [
   "cover",
   "bullets",
+  "stats",
   "diagram",
-  "code",
+  "cards",
+  "timeline",
   "two",
-  "bullets",
-  "quote",
+  "table",
+  "callout",
   "end",
-  "diagram",
-  "two",
 ];
 
 /** Design representative body slide per template thumbnail (new.js {technical:3,...}). */
@@ -80,6 +84,11 @@ const LAYOUT_ICON: Record<SlideLayout, IconName> = {
   code: "code",
   diagram: "workflow",
   quote: "text-quote",
+  stats: "bar-chart-3",
+  timeline: "git-commit-horizontal",
+  table: "table-2",
+  cards: "layout-grid",
+  callout: "megaphone",
   end: "flag",
 };
 

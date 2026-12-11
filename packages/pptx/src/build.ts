@@ -1,4 +1,4 @@
-import type { DeckDocument, SlideBlock } from "@azslides/shared";
+import { contrastRatio, type DeckDocument, type SlideBlock } from "@azslides/shared";
 import PptxGenJS from "pptxgenjs";
 import { highlightCode } from "./highlight.ts";
 import { FONTS, type PptxTheme, resolvePptxTheme } from "./themes.ts";
@@ -179,6 +179,40 @@ function addHeader(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme, n: numbe
   }
 }
 
+function contrastTextHex(bgHex: string): string {
+  const bg = `#${bgHex.replace(/^#/, "")}`;
+  return contrastRatio("#FFFFFF", bg) >= contrastRatio("#111827", bg) ? "FFFFFF" : "111827";
+}
+
+function addPanelBox(
+  slide: PptxGenJS.Slide,
+  theme: Theme,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  if (theme.panelTopRule) {
+    slide.addShape("rect", {
+      x,
+      y,
+      w,
+      h: 0.06,
+      fill: { color: theme.ink },
+      line: { type: "none" },
+    });
+  } else {
+    slide.addShape(theme.panelSquare ? "rect" : "roundRect", {
+      x,
+      y,
+      w,
+      h,
+      fill: { color: theme.panelBg, transparency: theme.panelTransparency },
+      line: { color: theme.panelLine ?? theme.panelInk, width: 1 },
+    });
+  }
+}
+
 function bulletFontSize(count: number): number {
   return count <= 3 ? 22 : count <= 5 ? 20 : count <= 7 ? 18 : 16;
 }
@@ -265,25 +299,7 @@ function addBody(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme) {
       const colW = (CONTENT_W - gap) / 2;
       s.cols.forEach((col, i) => {
         const x = MX + i * (colW + gap);
-        if (theme.panelTopRule) {
-          slide.addShape("rect", {
-            x,
-            y: 2.2,
-            w: colW,
-            h: 0.06,
-            fill: { color: theme.ink },
-            line: { type: "none" },
-          });
-        } else {
-          slide.addShape(theme.panelSquare ? "rect" : "roundRect", {
-            x,
-            y: 2.2,
-            w: colW,
-            h: 4.2,
-            fill: { color: theme.panelBg, transparency: theme.panelTransparency },
-            line: { color: theme.panelLine ?? theme.panelInk, width: 1 },
-          });
-        }
+        addPanelBox(slide, theme, x, 2.2, colW, 4.2);
         slide.addText(col.h, {
           x,
           y: 2.45,
@@ -449,6 +465,270 @@ function addBody(slide: PptxGenJS.Slide, s: SlideBlock, theme: Theme) {
           fontFace: FONTS.sans,
           fontSize: 15,
           color: theme.sub,
+        });
+      }
+      break;
+    }
+    case "stats": {
+      const n = s.items.length;
+      const cols = n === 4 ? 2 : n;
+      const rows = n === 4 ? 2 : 1;
+      const gapX = 0.3;
+      const gapY = 0.3;
+      const cardW = (CONTENT_W - gapX * (cols - 1)) / cols;
+      const cardH = rows === 2 ? 1.95 : 3.8;
+      s.items.forEach((item, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = MX + col * (cardW + gapX);
+        const y = 2.25 + row * (cardH + gapY);
+        addPanelBox(slide, theme, x, y, cardW, cardH);
+        const valY = rows === 2 ? y + 0.2 : y + 0.65;
+        slide.addText(item.value, {
+          x: x + 0.22,
+          y: valY,
+          w: cardW - 0.44,
+          h: rows === 2 ? 0.65 : 0.9,
+          fontFace: FONTS.sans,
+          fontSize: rows === 2 ? 30 : 38,
+          bold: true,
+          color: theme.accent,
+          valign: "middle",
+        });
+        slide.addText(item.label, {
+          x: x + 0.22,
+          y: valY + (rows === 2 ? 0.68 : 0.98),
+          w: cardW - 0.44,
+          h: 0.52,
+          fontFace: FONTS.sans,
+          fontSize: 16,
+          bold: true,
+          color: theme.ink,
+          valign: "top",
+        });
+        if (item.note) {
+          slide.addText(item.note, {
+            x: x + 0.22,
+            y: valY + (rows === 2 ? 1.18 : 1.58),
+            w: cardW - 0.44,
+            h: 0.55,
+            fontFace: FONTS.sans,
+            fontSize: 12.5,
+            color: theme.sub,
+            valign: "top",
+          });
+        }
+      });
+      break;
+    }
+    case "timeline": {
+      const n = s.steps.length;
+      const gap = 0.26;
+      const colW = (CONTENT_W - gap * (n - 1)) / n;
+      const badgeW = 0.88;
+      const badgeH = 0.44;
+      const badgeY = 2.3;
+      if (n > 1) {
+        const lineX = MX + badgeW / 2;
+        const lastX = MX + (n - 1) * (colW + gap) + badgeW / 2;
+        slide.addShape("line", {
+          x: lineX,
+          y: badgeY + badgeH / 2,
+          w: lastX - lineX,
+          h: 0,
+          line: { color: theme.accent, width: 2 },
+        });
+      }
+      const badgeInk = contrastTextHex(theme.accent);
+      s.steps.forEach((st, i) => {
+        const x = MX + i * (colW + gap);
+        slide.addShape(theme.panelSquare ? "rect" : "roundRect", {
+          x,
+          y: badgeY,
+          w: badgeW,
+          h: badgeH,
+          fill: { color: theme.accent },
+          line: { type: "none" },
+        });
+        slide.addText(st.step || String(i + 1).padStart(2, "0"), {
+          x,
+          y: badgeY + 0.04,
+          w: badgeW,
+          h: badgeH - 0.08,
+          align: "center",
+          valign: "middle",
+          fontFace: FONTS.mono,
+          fontSize: 12,
+          bold: true,
+          color: badgeInk,
+        });
+        const cardY = 2.98;
+        const cardH = 3.3;
+        addPanelBox(slide, theme, x, cardY, colW, cardH);
+        slide.addText(st.title, {
+          x: x + 0.16,
+          y: cardY + 0.22,
+          w: colW - 0.32,
+          h: 0.75,
+          fontFace: FONTS.sans,
+          fontSize: n >= 5 ? 14 : 16,
+          bold: true,
+          color: theme.ink,
+          valign: "top",
+        });
+        if (st.detail) {
+          slide.addText(st.detail, {
+            x: x + 0.16,
+            y: cardY + 1.02,
+            w: colW - 0.32,
+            h: cardH - 1.2,
+            fontFace: FONTS.sans,
+            fontSize: n >= 5 ? 12 : 13.5,
+            color: theme.sub,
+            valign: "top",
+          });
+        }
+      });
+      break;
+    }
+    case "table": {
+      const colCount = s.headers.length;
+      const colW = Array.from({ length: colCount }, () => CONTENT_W / colCount);
+      const headerInk = contrastTextHex(theme.accent);
+      const borderColor = theme.panelLine ?? theme.codeBorder;
+      const headerRow: PptxGenJS.TableRow = s.headers.map((h) => ({
+        text: h,
+        options: {
+          fill: { color: theme.accent },
+          color: headerInk,
+          bold: true,
+          fontFace: FONTS.sans,
+          fontSize: 14.5,
+          valign: "middle",
+        },
+      }));
+      const bodyRows: PptxGenJS.TableRow[] = s.rows.map((row, ri) =>
+        s.headers.map((_, ci) => ({
+          text: row[ci] ?? "",
+          options: {
+            fill:
+              ri % 2 === 1
+                ? { color: theme.panelBg, transparency: theme.panelTransparency }
+                : { color: theme.bg, transparency: theme.bgImage ? 45 : 0 },
+            color: theme.ink,
+            bold: ci === 0,
+            fontFace: FONTS.sans,
+            fontSize: 13.5,
+            valign: "middle",
+          },
+        })),
+      );
+      slide.addTable([headerRow, ...bodyRows], {
+        x: MX,
+        y: 2.25,
+        w: CONTENT_W,
+        colW,
+        rowH: 0.6,
+        border: { type: "solid", pt: 1, color: borderColor },
+        margin: [0.1, 0.14, 0.1, 0.14],
+      });
+      if (s.cap) {
+        slide.addText(s.cap, {
+          x: MX,
+          y: 6.05,
+          w: CONTENT_W,
+          h: 0.4,
+          align: "center",
+          fontFace: FONTS.sans,
+          fontSize: 14,
+          color: theme.sub,
+        });
+      }
+      break;
+    }
+    case "cards": {
+      const n = s.cards.length;
+      const cols = n === 4 ? 2 : n;
+      const rows = n === 4 ? 2 : 1;
+      const gapX = 0.3;
+      const gapY = 0.3;
+      const cardW = (CONTENT_W - gapX * (cols - 1)) / cols;
+      const cardH = rows === 2 ? 1.98 : 3.85;
+      s.cards.forEach((c, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = MX + col * (cardW + gapX);
+        const y = 2.22 + row * (cardH + gapY);
+        addPanelBox(slide, theme, x, y, cardW, cardH);
+        let textY = y + 0.24;
+        if (c.tag) {
+          slide.addText(c.tag.toUpperCase(), {
+            x: x + 0.22,
+            y: textY,
+            w: cardW - 0.44,
+            h: 0.28,
+            fontFace: FONTS.mono,
+            fontSize: 10.5,
+            bold: true,
+            color: theme.accent,
+          });
+          textY += 0.34;
+        }
+        slide.addText(c.title, {
+          x: x + 0.22,
+          y: textY,
+          w: cardW - 0.44,
+          h: 0.55,
+          fontFace: FONTS.sans,
+          fontSize: rows === 2 ? 16.5 : 18.5,
+          bold: true,
+          color: theme.ink,
+          valign: "top",
+        });
+        slide.addText(c.body, {
+          x: x + 0.22,
+          y: textY + 0.56,
+          w: cardW - 0.44,
+          h: y + cardH - (textY + 0.65),
+          fontFace: FONTS.sans,
+          fontSize: rows === 2 ? 13 : 14.5,
+          color: theme.sub,
+          valign: "top",
+        });
+      });
+      break;
+    }
+    case "callout": {
+      const hasPoints = Boolean(s.points && s.points.length > 0);
+      const boxY = 2.25;
+      const boxH = hasPoints ? 1.85 : 3.4;
+      addPanelBox(slide, theme, MX, boxY, CONTENT_W, boxH);
+      slide.addShape("rect", {
+        x: MX,
+        y: boxY,
+        w: 0.12,
+        h: boxH,
+        fill: { color: theme.accent },
+        line: { type: "none" },
+      });
+      slide.addText(s.highlight, {
+        x: MX + 0.34,
+        y: boxY + 0.2,
+        w: CONTENT_W - 0.56,
+        h: boxH - 0.4,
+        fontFace: FONTS.sans,
+        fontSize: hasPoints ? 20 : 25,
+        bold: true,
+        color: theme.ink,
+        valign: "middle",
+      });
+      if (s.points && s.points.length > 0) {
+        slide.addText(bulletParas(s.points, theme, 17), {
+          x: MX,
+          y: 4.35,
+          w: CONTENT_W,
+          h: 2.15,
+          valign: "top",
         });
       }
       break;

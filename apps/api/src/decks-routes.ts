@@ -79,6 +79,25 @@ function longSlideCount(deck: DeckRecord): number {
     else if (s.ly === "quote") tooLong = s.quote.length > 280;
     else if (s.ly === "cover" || s.ly === "end") tooLong = (s.sub?.length ?? 0) > 200;
     else if (s.ly === "diagram") tooLong = s.nodes.some((x) => x.length > 28);
+    else if (s.ly === "stats")
+      tooLong =
+        s.items.length > 4 ||
+        s.items.some(
+          (x) => x.value.length > 18 || x.label.length > 50 || (x.note?.length ?? 0) > 90,
+        );
+    else if (s.ly === "timeline")
+      tooLong =
+        s.steps.length > 5 ||
+        s.steps.some((x) => x.title.length > 60 || (x.detail?.length ?? 0) > 120);
+    else if (s.ly === "table")
+      tooLong =
+        s.headers.length > 4 ||
+        s.rows.length > 5 ||
+        s.rows.some((r) => r.some((c) => c.length > 70));
+    else if (s.ly === "cards")
+      tooLong =
+        s.cards.length > 4 || s.cards.some((c) => c.title.length > 60 || c.body.length > 160);
+    else if (s.ly === "callout") tooLong = s.highlight.length > 240 || (s.points?.length ?? 0) > 3;
     if (tooLong) n++;
   }
   return n;

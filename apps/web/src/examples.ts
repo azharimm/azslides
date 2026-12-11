@@ -61,6 +61,11 @@ export const LAYOUT_LABELS: Record<string, { en: string; id: string }> = {
   code: { en: "Code", id: "Kode" },
   two: { en: "Two columns", id: "Dua kolom" },
   quote: { en: "Quote", id: "Kutipan" },
+  stats: { en: "Stats / KPI", id: "Angka / KPI" },
+  timeline: { en: "Timeline", id: "Timeline" },
+  table: { en: "Table", id: "Tabel" },
+  cards: { en: "Cards", id: "Kartu" },
+  callout: { en: "Callout", id: "Sorotan" },
   end: { en: "Closing", id: "Penutup" },
 };
 

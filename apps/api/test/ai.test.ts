@@ -244,6 +244,103 @@ describe("structured generation with one auto-repair (F06)", () => {
     expect(deck.themeTokens?.mode).toBe("dark");
     expect(deck.themeTokens?.ink).not.toBe("#111111");
   });
+
+  test("Phase V2: generates and revises new structured layouts (stats, timeline, table, cards, callout)", async () => {
+    const v2Slides = [
+      { ly: "cover", t: "V2", sub: "Intro" },
+      {
+        ly: "stats",
+        t: "KPIs",
+        items: [
+          { value: "99.9%", label: "Uptime" },
+          { value: "42ms", label: "Latency", note: "p95" },
+        ],
+      },
+      {
+        ly: "timeline",
+        t: "Steps",
+        steps: [
+          { step: "01", title: "Draft" },
+          { step: "02", title: "Review" },
+          { step: "03", title: "Ship" },
+        ],
+      },
+      {
+        ly: "table",
+        t: "Matrix",
+        headers: ["Plan", "Price"],
+        rows: [
+          ["Free", "$0"],
+          ["Pro", "$19"],
+        ],
+      },
+      {
+        ly: "cards",
+        t: "Features",
+        cards: [
+          { tag: "A", title: "Card 1", body: "Details 1" },
+          { tag: "B", title: "Card 2", body: "Details 2" },
+        ],
+      },
+      {
+        ly: "callout",
+        t: "Summary",
+        highlight: "Key point to remember.",
+        points: ["Point 1"],
+      },
+      { ly: "end", t: "End" },
+    ];
+    const ff = fakeFetch(() => ({
+      json: openAiText(
+        JSON.stringify({
+          title: "V2",
+          dlang: "en",
+          template: "minimal",
+          layoutMode: "auto",
+          slides: v2Slides,
+        }),
+      ),
+    }));
+    const deck = await generateDeck(
+      OPENAI,
+      {
+        outline: { slides: v2Slides.map((s) => ({ t: s.t })) },
+        deckLang: "en",
+        template: "minimal",
+        layoutMode: "auto",
+        slideCount: 7,
+      },
+      "source",
+      { fetchFn: ff },
+    );
+    expect(deck.slides.map((s) => s.ly)).toEqual([
+      "cover",
+      "stats",
+      "timeline",
+      "table",
+      "cards",
+      "callout",
+      "end",
+    ]);
+
+    const reviseFf = fakeFetch(() => ({
+      json: openAiText(
+        JSON.stringify({
+          ly: "callout",
+          t: "Summary",
+          highlight: "Shorter takeaway.",
+          points: ["Concise point"],
+        }),
+      ),
+    }));
+    const revised = await reviseSlide(
+      OPENAI,
+      { ly: "callout", t: "Summary", highlight: "Longer takeaway.", points: ["Long point"] },
+      "shorten",
+      { deckLang: "en", fetchFn: reviseFf },
+    );
+    expect(revised.ly).toBe("callout");
+  });
 });
 
 describe("credit ledger (F05)", () => {
