@@ -236,7 +236,7 @@ function SourceBox({
             <span className="badge">{t(lang, "new.byokNotSet")}</span>
           )}
         </b>
-        <small>{hasKey ? t(lang, "new.billedBy", { provider }) : t(lang, "new.byokNote")}</small>
+        {hasKey ? null : <small>{t(lang, "new.byokNote")}</small>}
       </button>
 
       {creditState === "paused" ? (
@@ -925,7 +925,7 @@ export function NewDeckPage() {
                         {t(lang, "new.themeLibrary", { n: TEMPLATE_ORDER.length })}
                       </button>
                     </div>
-                    <div className="tpl-grid-wrap">
+                    <div className="tpls">
                       <button
                         type="button"
                         className="tpl tpl-auto"
@@ -944,26 +944,24 @@ export function NewDeckPage() {
                         <b>{t(lang, "new.themeAuto")}</b>
                         <small>{t(lang, "new.themeAutoSub")}</small>
                       </button>
-                      <div className="tpls">
-                        {featuredTemplates.map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className="tpl"
-                            aria-pressed={template === id}
-                            onClick={() => setTemplate(id)}
-                          >
-                            <SlidePreview
-                              slide={authSlides[TEMPLATE_THUMB[id] ?? 0] ?? authSlides[0]}
-                              theme={id}
-                              n={2}
-                              total={8}
-                              frame
-                            />
-                            <b>{TEMPLATE_NAMES[id][lang]}</b>
-                          </button>
-                        ))}
-                      </div>
+                      {featuredTemplates.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="tpl"
+                          aria-pressed={template === id}
+                          onClick={() => setTemplate(id)}
+                        >
+                          <SlidePreview
+                            slide={authSlides[TEMPLATE_THUMB[id] ?? 0] ?? authSlides[0]}
+                            theme={id}
+                            n={2}
+                            total={8}
+                            frame
+                          />
+                          <b>{TEMPLATE_NAMES[id][lang]}</b>
+                        </button>
+                      ))}
                     </div>
                   </div>
 

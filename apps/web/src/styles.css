@@ -6420,7 +6420,7 @@ select.field {
 }
 .tpls {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 .tpl {
@@ -6432,6 +6432,7 @@ select.field {
   padding: 8px;
   background: var(--card);
   display: grid;
+  align-content: start;
   gap: 8px;
   transition: all 0.25s var(--ease);
 }
@@ -6489,6 +6490,9 @@ select.field {
   margin-top: 2px;
   display: grid;
   place-items: center;
+}
+.srcopt:not(:has(small)) .ri {
+  grid-row: auto;
 }
 .srcopt[aria-pressed="true"] .ri {
   border-color: var(--accent);
