@@ -4,10 +4,10 @@ import { Wordmark } from "../components/Logo.tsx";
 import { SlidePreview } from "../components/SlidePreview.tsx";
 import {
   AUTH_ID_SLIDES,
+  CORE_TEMPLATE_ORDER,
   LAYOUT_LABELS,
   TEMPLATE_DESC,
   TEMPLATE_NAMES,
-  TEMPLATE_ORDER,
 } from "../examples.ts";
 import { bi } from "../i18n.ts";
 import { useSession } from "../session.tsx";
@@ -45,7 +45,7 @@ export function TemplatesPage() {
       </header>
       <div className="ts-grid">
         <div className="ts-rowlab" aria-hidden="true" />
-        {TEMPLATE_ORDER.map((t) => (
+        {CORE_TEMPLATE_ORDER.map((t) => (
           <div className="ts-colhd" key={t}>
             <b>{TEMPLATE_NAMES[t][lang]}</b>
             <small>{TEMPLATE_DESC[t][lang]}</small>
@@ -57,7 +57,7 @@ export function TemplatesPage() {
               <span className="mono">{String(i + 1).padStart(2, "0")}</span>
               {LAYOUT_LABELS[s.ly]?.[lang] ?? s.ly}
             </div>
-            {TEMPLATE_ORDER.map((t) => (
+            {CORE_TEMPLATE_ORDER.map((t) => (
               <div className="ts-cell" key={t}>
                 <SlidePreview frame slide={s} theme={t} n={i + 1} total={slides.length} />
               </div>

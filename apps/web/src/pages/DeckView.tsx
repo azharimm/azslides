@@ -1,3 +1,12 @@
+import {
+  CURATED_SHUFFLE_PALETTES,
+  isLibraryTemplate,
+  normalizeThemeTokens,
+  resolveThemePalette,
+  THEME_DECOS,
+  THEME_RADII,
+  type ThemeTokens,
+} from "@azslides/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -158,6 +167,7 @@ export function DeckViewPage() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [themePopOpen, setThemePopOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [showLocalBanner, setShowLocalBanner] = useState(false);
@@ -171,6 +181,7 @@ export function DeckViewPage() {
   const dirtyRef = useRef(false);
   const saveTimer = useRef<number | undefined>(undefined);
   const moreWrapRef = useRef<HTMLDivElement>(null);
+  const themeWrapRef = useRef<HTMLDivElement>(null);
   const curRef = useRef(0);
   curRef.current = cur;
   const lastDeleted = useRef<{ slide: DeckSlide; index: number } | null>(null);
@@ -201,14 +212,24 @@ export function DeckViewPage() {
   }, [toast]);
 
   useEffect(() => {
-    if (!moreOpen) return;
+    if (!moreOpen && !themePopOpen) return;
     const onDoc = (e: MouseEvent) => {
-      if (moreWrapRef.current && !moreWrapRef.current.contains(e.target as Node)) {
+      if (moreOpen && moreWrapRef.current && !moreWrapRef.current.contains(e.target as Node)) {
         setMoreOpen(false);
+      }
+      if (
+        themePopOpen &&
+        themeWrapRef.current &&
+        !themeWrapRef.current.contains(e.target as Node)
+      ) {
+        setThemePopOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMoreOpen(false);
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        setThemePopOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -216,7 +237,7 @@ export function DeckViewPage() {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [moreOpen]);
+  }, [moreOpen, themePopOpen]);
 
   const persistLocal = useCallback(
     (next: DeckContent, serverUpdatedAt?: string) => {
@@ -440,16 +461,33 @@ export function DeckViewPage() {
 
   const switchTemplate = async (template: DeckContent["template"]) => {
     if (template === content.template) return;
-    const next = { ...content, template };
-    contentRef.current = next;
-    setContent(next);
-    try {
-      const { deck } = await apiPatchDeck(deckId, { template });
-      setServerDeck(deck);
-      showToast(t(lang, "editor.templateSwitched"));
-    } catch {
-      showToast(t(lang, "editor.saveFailedInline"), { err: true });
+    if (isLibraryTemplate(template)) {
+      const { themeTokens: _drop, ...rest } = content;
+      const next: DeckContent = { ...rest, template };
+      contentRef.current = next;
+      setContent(next);
+      try {
+        const { deck } = await apiPatchDeck(deckId, { template });
+        setServerDeck(deck);
+        showToast(t(lang, "editor.templateSwitched"));
+      } catch {
+        showToast(t(lang, "editor.saveFailedInline"), { err: true });
+      }
     }
+  };
+
+  const activePalette = resolveThemePalette(content.template, content.themeTokens);
+
+  const applyCustomTheme = (rawTokens: Partial<ThemeTokens>) => {
+    const normalized = normalizeThemeTokens({ ...activePalette, ...rawTokens });
+    updateContent({ ...content, template: "custom", themeTokens: normalized });
+  };
+
+  const shufflePalette = () => {
+    const curBg = activePalette.bg.toUpperCase();
+    const pool = CURATED_SHUFFLE_PALETTES.filter((p) => p.bg.toUpperCase() !== curBg);
+    const pick = pool[Math.floor(Math.random() * pool.length)] ?? CURATED_SHUFFLE_PALETTES[0];
+    if (pick) applyCustomTheme(pick);
   };
 
   const addSlide = () => {
@@ -661,6 +699,9 @@ export function DeckViewPage() {
                 value={content.template}
                 onChange={(e) => void switchTemplate(e.target.value as DeckContent["template"])}
               >
+                {content.template === "custom" ? (
+                  <option value="custom">{t(lang, "editor.themeCustom")}</option>
+                ) : null}
                 {TEMPLATE_ORDER.map((tpl) => (
                   <option key={tpl} value={tpl}>
                     {TEMPLATE_NAMES[tpl][lang]}
@@ -668,6 +709,141 @@ export function DeckViewPage() {
                 ))}
               </select>
             </label>
+            <div ref={themeWrapRef} className="tpl-color-wrap">
+              <button
+                type="button"
+                className="tpl-color-btn"
+                aria-expanded={themePopOpen}
+                onClick={() => setThemePopOpen((v) => !v)}
+              >
+                <span
+                  className="tpl-swatch"
+                  style={{
+                    background: `linear-gradient(135deg, ${activePalette.bg} 50%, ${activePalette.accent} 50%)`,
+                  }}
+                />
+                <span className="hide-sm">{t(lang, "editor.themeColors")}</span>
+              </button>
+              {themePopOpen ? (
+                <div className="ed-theme-pop">
+                  <div className="ed-theme-row">
+                    <span>{t(lang, "editor.themeMode")}</span>
+                    <div className="seg sm">
+                      <button
+                        type="button"
+                        className={activePalette.mode === "light" ? "on" : ""}
+                        onClick={() =>
+                          applyCustomTheme({
+                            mode: "light",
+                            bg: "#FFFFFF",
+                            ink: "#18181B",
+                            sub: "#52525B",
+                            panel: undefined,
+                          })
+                        }
+                      >
+                        <Icon name="sun" size="sm" /> {t(lang, "new.themeFilterLight")}
+                      </button>
+                      <button
+                        type="button"
+                        className={activePalette.mode === "dark" ? "on" : ""}
+                        onClick={() =>
+                          applyCustomTheme({
+                            mode: "dark",
+                            bg: "#0F172A",
+                            ink: "#F8FAFC",
+                            sub: "#94A3B8",
+                            panel: undefined,
+                          })
+                        }
+                      >
+                        <Icon name="moon" size="sm" /> {t(lang, "new.themeFilterDark")}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="ed-theme-row">
+                    <span>{t(lang, "editor.themeAccent")}</span>
+                    <div className="ed-swatches">
+                      {[
+                        "#7C3AED",
+                        "#2563EB",
+                        "#059669",
+                        "#EA580C",
+                        "#DB2777",
+                        "#EAB308",
+                        "#38BDF8",
+                        "#18181B",
+                      ].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={c}
+                          className={activePalette.accent.toUpperCase() === c ? "on" : ""}
+                          style={{ background: c }}
+                          onClick={() => applyCustomTheme({ accent: c })}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        className="ed-color-pick"
+                        aria-label={t(lang, "editor.themeAccent")}
+                        value={activePalette.accent}
+                        onChange={(e) => applyCustomTheme({ accent: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="ed-theme-row">
+                    <label htmlFor="edBgColor">{t(lang, "editor.themeBg")}</label>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        id="edBgColor"
+                        type="color"
+                        className="ed-color-pick"
+                        value={activePalette.bg}
+                        onChange={(e) => applyCustomTheme({ bg: e.target.value, panel: undefined })}
+                      />
+                      <span className="mono tiny muted">{activePalette.bg}</span>
+                    </div>
+                  </div>
+                  <div className="ed-theme-row">
+                    <span>{t(lang, "editor.themeRadius")}</span>
+                    <div className="seg sm">
+                      {THEME_RADII.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          className={activePalette.radius === r ? "on" : ""}
+                          onClick={() => applyCustomTheme({ radius: r })}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ed-theme-row">
+                    <span>{t(lang, "editor.themeDeco")}</span>
+                    <select
+                      className="select sm"
+                      aria-label={t(lang, "editor.themeDeco")}
+                      value={activePalette.deco}
+                      onChange={(e) =>
+                        applyCustomTheme({ deco: e.target.value as ThemeTokens["deco"] })
+                      }
+                    >
+                      {THEME_DECOS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button type="button" className="btn sm" onClick={shufflePalette}>
+                    <Icon name="shuffle" size="sm" />
+                    {t(lang, "editor.themeShuffle")}
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <span id="save">
               {saveState === "saving" ? (
                 <span className="svst">
@@ -815,6 +991,7 @@ export function DeckViewPage() {
                     frame
                     slide={s}
                     theme={content.template}
+                    themeTokens={content.themeTokens}
                     n={i + 1}
                     total={slides.length}
                     showOverflowLine={false}
@@ -904,6 +1081,7 @@ export function DeckViewPage() {
                   frame
                   slide={slide}
                   theme={content.template}
+                  themeTokens={content.themeTokens}
                   n={safeCur + 1}
                   total={slides.length}
                   onOverflow={(over) =>
@@ -1270,6 +1448,7 @@ export function DeckViewPage() {
                     frame
                     slide={revise.baseSlide}
                     theme={content.template}
+                    themeTokens={content.themeTokens}
                     n={safeCur + 1}
                     total={slides.length}
                   />
@@ -1281,6 +1460,7 @@ export function DeckViewPage() {
                       frame
                       slide={revise.suggestion}
                       theme={content.template}
+                      themeTokens={content.themeTokens}
                       n={safeCur + 1}
                       total={slides.length}
                     />

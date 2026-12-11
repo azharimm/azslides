@@ -1,3 +1,9 @@
+import type {
+  CreateTemplateChoice,
+  DeckTemplateChoice,
+  DeckTemplateId,
+  ThemeTokens,
+} from "@azslides/shared";
 import type { Lang } from "./i18n.ts";
 
 export interface SessionUser {
@@ -124,7 +130,8 @@ export const apiForgetAiKey = () =>
   aiFetch<{ active: boolean }>("/ai-key/forget", { method: "POST" });
 export const apiGetUsage = () => aiFetch<AiUsage>("/ai/usage");
 
-export type DeckTemplate = "minimal" | "technical" | "editorial" | "lesson" | "pitch";
+export type DeckTemplate = DeckTemplateId;
+export type { CreateTemplateChoice, DeckTemplateChoice, ThemeTokens };
 export type SlideLayout = "cover" | "bullets" | "two" | "code" | "diagram" | "quote" | "end";
 
 export interface OutlineItem {
@@ -154,7 +161,8 @@ export interface DeckSlide {
 export interface DeckContent {
   title: string;
   dlang: Lang;
-  template: DeckTemplate;
+  template: DeckTemplateId;
+  themeTokens?: ThemeTokens;
   layoutMode: "auto" | "manual";
   slides: DeckSlide[];
 }
@@ -193,7 +201,7 @@ export interface DeckInfo {
   id: string;
   title: string;
   deckLang: Lang;
-  template: DeckTemplate;
+  template: DeckTemplateChoice;
   layoutMode: "auto" | "manual";
   manualLayout: string | null;
   slideCount: number;
@@ -228,7 +236,7 @@ export interface CreateDeckPayload {
   purpose?: string;
   slideCount: number;
   deckLang: Lang;
-  template: DeckTemplate;
+  template: CreateTemplateChoice;
   layoutMode: "auto" | "manual";
   manualLayout?: string;
   source: "free" | "byok";
@@ -247,7 +255,8 @@ export const apiPatchDeck = (
   id: string,
   patch: {
     title?: string;
-    template?: DeckTemplate;
+    template?: DeckTemplateId;
+    themeTokens?: ThemeTokens;
     outline?: { slides: OutlineItem[] };
     content?: DeckContent;
   },

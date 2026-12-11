@@ -315,6 +315,7 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
     await deps.deckStore.updateDeck(deck.id, {
       content: doc,
       title: doc.title,
+      template: doc.template,
       slideCount: doc.slides.length,
       status: "ready",
     });

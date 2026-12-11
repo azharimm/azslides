@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CREATE_TEMPLATES, DECK_TEMPLATES, themeTokensSchema } from "./themes.ts";
 
 /** Confirmed service limits (design revision, 9 Dec 2026). */
 export const LIMITS = {
@@ -9,9 +10,6 @@ export const LIMITS = {
   maxBytesPerAccount: 100 * 1024 * 1024,
   maxDiagramNodes: 5,
 } as const;
-
-export const TEMPLATES = ["minimal", "technical", "editorial", "lesson", "pitch"] as const;
-export type TemplateId = (typeof TEMPLATES)[number];
 
 export const LAYOUTS = ["cover", "bullets", "two", "code", "diagram", "quote", "end"] as const;
 export type LayoutId = (typeof LAYOUTS)[number];
@@ -59,11 +57,19 @@ export const deckSchema = z
   .object({
     title: z.string().min(1).max(200),
     dlang: z.enum(["en", "id"]),
-    template: z.enum(TEMPLATES),
+    template: z.enum(DECK_TEMPLATES),
+    themeTokens: themeTokensSchema.optional(),
     layoutMode: z.enum(["auto", "manual"]),
     slides: z.array(slideSchema).min(LIMITS.minSlides).max(LIMITS.maxSlides),
   })
   .superRefine((deck, ctx) => {
+    if (deck.template === "custom" && !deck.themeTokens) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Custom template requires themeTokens",
+      });
+      return;
+    }
     // Slide text is data, never markup: reject script-like content in
     // prose fields. Code blocks are exempt — code is rendered as inert
     // textbox runs in preview and PPTX, never executed.
@@ -135,7 +141,7 @@ export const createDeckInputSchema = z.object({
   purpose: z.string().max(400).optional(),
   slideCount: z.number().int().min(LIMITS.minSlides).max(LIMITS.maxSlides),
   deckLang: z.enum(["en", "id"]),
-  template: z.enum(TEMPLATES),
+  template: z.enum(CREATE_TEMPLATES),
   layoutMode: z.enum(["auto", "manual"]),
   manualLayout: z.enum(MIDDLE_LAYOUTS).optional(),
   source: z.enum(["free", "byok"]),
@@ -149,3 +155,4 @@ export type SlideBlock = z.infer<typeof slideSchema>;
 export type DeckDocument = z.infer<typeof deckSchema>;
 export { SAMPLE_DECK_EN, SAMPLE_DECK_ID } from "./fixtures.ts";
 export { type CodeToken, type CodeTokenKind, tokenizeCode, tokenizeLine } from "./highlight.ts";
+export * from "./themes.ts";

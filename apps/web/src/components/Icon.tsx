@@ -41,6 +41,7 @@ import {
   Languages,
   LayoutGrid,
   LayoutTemplate,
+  Library,
   Lightbulb,
   List,
   ListOrdered,
@@ -57,6 +58,7 @@ import {
   NotebookPen,
   OctagonX,
   Package,
+  Palette,
   PanelLeft,
   Pencil,
   Plus,
@@ -70,6 +72,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Shuffle,
   Sparkles,
   SquarePen,
   SquareSplitHorizontal,
@@ -177,6 +180,9 @@ const ICONS = {
   "file-archive": FileArchive,
   keyboard: Keyboard,
   "panel-left": PanelLeft,
+  palette: Palette,
+  shuffle: Shuffle,
+  library: Library,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

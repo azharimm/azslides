@@ -1,4 +1,10 @@
-import { type TemplateId, tokenizeCode } from "@azslides/shared";
+import {
+  type DeckTemplateChoice,
+  isCoreTemplate,
+  resolveThemePalette,
+  type ThemeTokens,
+  tokenizeCode,
+} from "@azslides/shared";
 import { useEffect, useRef, useState } from "react";
 
 export interface PreviewSlide {
@@ -54,6 +60,7 @@ function CodeBlock({ code }: { code: string }) {
 export function SlidePreview({
   slide,
   theme,
+  themeTokens,
   n = 1,
   total = 1,
   onOverflow,
@@ -64,7 +71,8 @@ export function SlidePreview({
   style,
 }: {
   slide: PreviewSlide;
-  theme: TemplateId;
+  theme: DeckTemplateChoice;
+  themeTokens?: ThemeTokens | null;
   n?: number;
   total?: number;
   onOverflow?: (overflow: boolean) => void;
@@ -189,10 +197,42 @@ export function SlidePreview({
     </>
   );
 
+  const useTokenTheme = !isCoreTemplate(theme) || !!themeTokens;
+  const palette = useTokenTheme ? resolveThemePalette(theme, themeTokens) : null;
+  const themeClass = palette
+    ? `th-tokens deco-${palette.deco} rad-${palette.radius}`
+    : `th-${theme}`;
+  const tokenVars = palette
+    ? ({
+        "--sl-bg": palette.bg,
+        "--sl-ink": palette.ink,
+        "--sl-sub": palette.sub,
+        "--sl-accent": palette.accent,
+        "--sl-accent-soft": palette.accentSoft,
+        "--sl-panel": palette.panel,
+        "--sl-panel-border": palette.panelBorder,
+        "--sl-code-bg": palette.codeBg,
+        "--sl-code-border": palette.codeBorder,
+        "--sl-code-ink": palette.codeInk,
+        "--sl-tok-k": palette.codeKeyword,
+        "--sl-tok-s": palette.codeString,
+        "--sl-tok-c": palette.codeComment,
+        "--sl-tok-f": palette.codeFunction,
+        "--sl-node-bg": palette.nodeBg,
+        "--sl-node-ink": palette.nodeInk,
+        "--sl-node-border": palette.nodeBorder,
+      } as React.CSSProperties)
+    : undefined;
+
   if (frame) {
     return (
       <div className={`sframe${className ? ` ${className}` : ""}`} style={style}>
-        <div className={`sl th-${theme} ly-${s.ly}`} role="img" aria-label={s.t}>
+        <div
+          className={`sl ${themeClass} ly-${s.ly}`}
+          style={tokenVars}
+          role="img"
+          aria-label={s.t}
+        >
           {content}
         </div>
       </div>
@@ -201,10 +241,10 @@ export function SlidePreview({
 
   return (
     <div
-      className={`sl th-${theme} ly-${s.ly}${className ? ` ${className}` : ""}`}
+      className={`sl ${themeClass} ly-${s.ly}${className ? ` ${className}` : ""}`}
       role="img"
       aria-label={s.t}
-      style={style}
+      style={{ ...tokenVars, ...style }}
     >
       {content}
     </div>

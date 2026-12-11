@@ -1,7 +1,7 @@
 import type { DeckDocument, SlideBlock } from "@azslides/shared";
 import PptxGenJS from "pptxgenjs";
 import { highlightCode } from "./highlight.ts";
-import { FONTS, type PptxTheme, THEMES } from "./themes.ts";
+import { FONTS, type PptxTheme, resolvePptxTheme } from "./themes.ts";
 
 const W = 13.3333;
 const H = 7.5;
@@ -22,7 +22,7 @@ type Theme = PptxTheme;
 
 function addDecorations(slide: PptxGenJS.Slide, theme: Theme) {
   if (theme.topStrip) {
-    const colors = ["EA580C", "F59E0B", "FDE3C8"];
+    const colors = theme.topStripColors ?? ["EA580C", "F59E0B", "FDE3C8"];
     const segW = 1.1111;
     for (let i = 0; i < 12; i++) {
       slide.addShape("rect", {
@@ -52,14 +52,24 @@ function addDecorations(slide: PptxGenJS.Slide, theme: Theme) {
       w: 3.2,
       h: 3.2,
       fill: { type: "none" },
-      line: { color: "EDE9FE", width: 2.5 },
+      line: { color: theme.decoCircleColor ?? "EDE9FE", width: 2.5 },
     });
     slide.addShape("ellipse", {
       x: W - 1.15,
       y: H - 1.3,
       w: 0.3,
       h: 0.3,
-      fill: { color: "F59E0B" },
+      fill: { color: theme.decoDotColor ?? "F59E0B" },
+      line: { type: "none" },
+    });
+  }
+  if (theme.decoGlow) {
+    slide.addShape("ellipse", {
+      x: W - 2.2,
+      y: -1.8,
+      w: 4.2,
+      h: 4.2,
+      fill: { color: theme.accent, transparency: 88 },
       line: { type: "none" },
     });
   }
@@ -70,7 +80,7 @@ function addDecorations(slide: PptxGenJS.Slide, theme: Theme) {
       w: 2.3,
       h: 2.3,
       rotate: 90,
-      fill: { color: theme.ink },
+      fill: { color: theme.accentBar && theme.decoCircleColor ? theme.accent : theme.ink },
       line: { type: "none" },
     });
   }
@@ -457,7 +467,7 @@ export function buildPptx(deck: DeckDocument, options: BuildOptions = {}): PptxG
   pptx.title = deck.title;
   pptx.author = "AzSlides";
 
-  const theme = THEMES[deck.template];
+  const theme = resolvePptxTheme(deck.template, deck.themeTokens);
   const bgData = theme.bgImage ? options.bgData?.[theme.bgImage] : undefined;
   deck.slides.forEach((s, i) => {
     const slide = pptx.addSlide();

@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { type DeckDocument, deckSchema } from "@azslides/shared";
+import {
+  contrastRatio,
+  createDeckInputSchema,
+  type DeckDocument,
+  deckSchema,
+  normalizeThemeTokens,
+  resolveThemePalette,
+  TEMPLATES,
+} from "@azslides/shared";
 import { SAMPLE_DECK_ID } from "../scripts/sample-deck.ts";
 import { deckToPptxBytes, slugifyTitle } from "../src/index.ts";
 
@@ -90,5 +98,70 @@ describe("pptx engine (spike)", () => {
   test("slugifyTitle sanitizes file names", () => {
     expect(slugifyTitle("Dasar Autentikasi Web!")).toBe("dasar-autentikasi-web");
     expect(slugifyTitle("!!!")).toBe("azslides-deck");
+  });
+
+  test("Phase V1: theme library + custom themeTokens normalize contrast and build PPTX", async () => {
+    // Low-contrast inputs (white on white, dark on dark) get corrected automatically.
+    const fixedLight = normalizeThemeTokens({
+      mode: "light",
+      bg: "#FFFFFF",
+      ink: "#F5F5F5",
+      sub: "#EEEEEE",
+      accent: "#FAFAFA",
+      radius: "soft",
+      deco: "circles",
+    });
+    expect(contrastRatio(fixedLight.ink, fixedLight.bg)).toBeGreaterThanOrEqual(7);
+    expect(contrastRatio(fixedLight.sub, fixedLight.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(fixedLight.accent, fixedLight.bg)).toBeGreaterThanOrEqual(3.6);
+
+    const fixedDark = normalizeThemeTokens({
+      mode: "dark",
+      bg: "#0F172A",
+      ink: "#111827",
+      sub: "#1E293B",
+      accent: "#0B1020",
+      radius: "sharp",
+      deco: "glow",
+    });
+    expect(contrastRatio(fixedDark.ink, fixedDark.bg)).toBeGreaterThanOrEqual(7);
+    expect(contrastRatio(fixedDark.sub, fixedDark.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(fixedDark.accent, fixedDark.bg)).toBeGreaterThanOrEqual(3.6);
+
+    // Schema validation for auto + library + custom.
+    expect(TEMPLATES.length).toBe(15);
+    expect(
+      createDeckInputSchema.safeParse({
+        mode: "topic",
+        input: "AI Themes",
+        slideCount: 6,
+        deckLang: "en",
+        template: "auto",
+        layoutMode: "auto",
+        source: "free",
+      }).success,
+    ).toBe(true);
+    expect(deckSchema.safeParse({ ...minimalDeck, template: "custom" }).success).toBe(false);
+    expect(
+      deckSchema.safeParse({ ...minimalDeck, template: "custom", themeTokens: fixedDark }).success,
+    ).toBe(true);
+
+    // Build PPTX across extended library templates & custom light/dark themes.
+    for (const template of ["ocean", "paper", "noir", "berry"] as const) {
+      const palette = resolveThemePalette(template);
+      expect(contrastRatio(palette.ink, palette.bg)).toBeGreaterThanOrEqual(7);
+      const bytes = await deckToPptxBytes({ ...SAMPLE_DECK_ID, template });
+      expect(bytes.length).toBeGreaterThan(50_000);
+      expect(bytes[0]).toBe(0x50);
+    }
+    for (const tokens of [fixedLight, fixedDark]) {
+      const bytes = await deckToPptxBytes({
+        ...SAMPLE_DECK_ID,
+        template: "custom",
+        themeTokens: tokens,
+      });
+      expect(bytes.length).toBeGreaterThan(50_000);
+      expect(bytes[0]).toBe(0x50);
+    }
   });
 });

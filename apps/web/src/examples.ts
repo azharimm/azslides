@@ -1,4 +1,10 @@
-import type { TemplateId } from "@azslides/shared";
+import {
+  CORE_TEMPLATES,
+  type CoreTemplateId,
+  type DeckTemplateChoice,
+  TEMPLATES,
+  type TemplateId,
+} from "@azslides/shared";
 import type { PreviewSlide } from "./components/SlidePreview.tsx";
 
 export const TEMPLATE_NAMES: Record<TemplateId, { en: string; id: string; blurbKey: string }> = {
@@ -7,15 +13,26 @@ export const TEMPLATE_NAMES: Record<TemplateId, { en: string; id: string; blurbK
   editorial: { en: "Editorial", id: "Editorial", blurbKey: "editorial" },
   lesson: { en: "Lesson", id: "Kelas", blurbKey: "lesson" },
   pitch: { en: "Pitch", id: "Pitch", blurbKey: "pitch" },
+  ocean: { en: "Ocean Slate", id: "Ocean Slate", blurbKey: "ocean" },
+  forest: { en: "Forest Pine", id: "Forest Pine", blurbKey: "forest" },
+  sunset: { en: "Sunset Warm", id: "Sunset Warm", blurbKey: "sunset" },
+  paper: { en: "Warm Paper", id: "Kertas Hangat", blurbKey: "paper" },
+  sage: { en: "Sage Academic", id: "Sage Akademik", blurbKey: "sage" },
+  mono: { en: "Monochrome", id: "Monokrom", blurbKey: "mono" },
+  cobalt: { en: "Cobalt SaaS", id: "Cobalt SaaS", blurbKey: "cobalt" },
+  noir: { en: "Noir Gold", id: "Noir Emas", blurbKey: "noir" },
+  berry: { en: "Berry Studio", id: "Berry Studio", blurbKey: "berry" },
+  sand: { en: "Desert Sand", id: "Pasir Hangat", blurbKey: "sand" },
 };
 
-export const TEMPLATE_ORDER: TemplateId[] = [
-  "minimal",
-  "technical",
-  "editorial",
-  "lesson",
-  "pitch",
-];
+export const CORE_TEMPLATE_ORDER: CoreTemplateId[] = [...CORE_TEMPLATES];
+export const TEMPLATE_ORDER: TemplateId[] = [...TEMPLATES];
+
+export function templateDisplayName(template: DeckTemplateChoice, lang: "en" | "id"): string {
+  if (template === "auto") return lang === "id" ? "Auto (AI)" : "Auto (AI)";
+  if (template === "custom") return lang === "id" ? "Tema AI / Kustom" : "AI / Custom";
+  return TEMPLATE_NAMES[template]?.[lang] ?? template;
+}
 
 /** One-line template taglines (design templates.js `desc`). */
 export const TEMPLATE_DESC: Record<TemplateId, { en: string; id: string }> = {
@@ -24,6 +41,16 @@ export const TEMPLATE_DESC: Record<TemplateId, { en: string; id: string }> = {
   editorial: { en: "Bold, high-contrast print", id: "Tegas, kontras tinggi ala cetak" },
   lesson: { en: "Warm, numbered steps", id: "Hangat, langkah bernomor" },
   pitch: { en: "Modern gradient", id: "Gradien modern" },
+  ocean: { en: "Deep navy with sky accents", id: "Navy gelap dengan aksen biru langit" },
+  forest: { en: "Emerald dark, calm contrast", id: "Hijau gelap, kontras tenang" },
+  sunset: { en: "Charcoal with warm coral", id: "Arang gelap dengan aksen koral hangat" },
+  paper: { en: "Soft linen, terracotta ink", id: "Kertas linen lembut, aksen terakota" },
+  sage: { en: "Soft botanical light theme", id: "Terang lembut bernuansa sage" },
+  mono: { en: "Crisp slate & sharp edges", id: "Monokrom tajam dan rapi" },
+  cobalt: { en: "Bright white & electric blue", id: "Putih bersih dan biru elektrik" },
+  noir: { en: "Obsidian dark with gold", id: "Hitam obsidian dengan aksen emas" },
+  berry: { en: "Soft rose & plum contrast", id: "Mawar lembut dan ungu plum" },
+  sand: { en: "Warm neutral & bronze", id: "Netral hangat dan perunggu" },
 };
 
 /** Row labels for the template showcase matrix (design templates.js `ln`). */
@@ -38,7 +65,7 @@ export const LAYOUT_LABELS: Record<string, { en: string; id: string }> = {
 };
 
 /** Static showcase slides (from the design mockup example decks). */
-export const SHOWCASE: Record<TemplateId, { cover: PreviewSlide; body: PreviewSlide }> = {
+export const SHOWCASE: Record<CoreTemplateId, { cover: PreviewSlide; body: PreviewSlide }> = {
   minimal: {
     cover: {
       ly: "cover",
@@ -302,7 +329,7 @@ export const AUTH_OUTLINE: Record<"en" | "id", [string, string][]> = {
 
 /** Interactive Examples stage decks (design slides.js AZS.EXAMPLES). */
 export const EXAMPLES: Record<
-  TemplateId,
+  CoreTemplateId,
   { title: string; lang: "en" | "id"; slides: PreviewSlide[] }
 > = {
   minimal: {

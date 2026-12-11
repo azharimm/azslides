@@ -1,3 +1,4 @@
+import { type CreateTemplateChoice, getPresetTokens, isCoreTemplate } from "@azslides/shared";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -20,7 +21,15 @@ import {
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { Modal } from "../components/Modal.tsx";
 import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
-import { AUTH_EN_SLIDES, AUTH_ID_SLIDES, TEMPLATE_NAMES, TEMPLATE_ORDER } from "../examples.ts";
+import {
+  AUTH_EN_SLIDES,
+  AUTH_ID_SLIDES,
+  CORE_TEMPLATE_ORDER,
+  TEMPLATE_DESC,
+  TEMPLATE_NAMES,
+  TEMPLATE_ORDER,
+  templateDisplayName,
+} from "../examples.ts";
 import { type Lang, STRINGS, type StringKey, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
@@ -49,6 +58,16 @@ const TEMPLATE_THUMB: Record<string, number> = {
   editorial: 6,
   lesson: 2,
   pitch: 4,
+  ocean: 3,
+  forest: 1,
+  sunset: 4,
+  paper: 6,
+  sage: 2,
+  mono: 1,
+  cobalt: 4,
+  noir: 6,
+  berry: 2,
+  sand: 5,
 };
 
 /** Stable keys for the fixed skeleton strips/grid (avoids array-index keys). */
@@ -307,7 +326,9 @@ export function NewDeckPage() {
   const [purpose, setPurpose] = useState("");
   const [slideCount, setSlideCount] = useState(8);
   const [formLang, setFormLang] = useState<Lang>(deckLang);
-  const [template, setTemplate] = useState<DeckInfo["template"]>("minimal");
+  const [template, setTemplate] = useState<CreateTemplateChoice>("auto");
+  const [showThemeLibrary, setShowThemeLibrary] = useState(false);
+  const [themeFilter, setThemeFilter] = useState<"all" | "light" | "dark">("all");
   const [layoutMode, setLayoutMode] = useState<"auto" | "manual">("auto");
   const [manualLayout, setManualLayout] = useState<SlideLayout>("bullets");
   const [source, setSource] = useState<Source>("free");
@@ -634,6 +655,13 @@ export function NewDeckPage() {
   }
 
   const authSlides: PreviewSlide[] = formLang === "id" ? AUTH_ID_SLIDES : AUTH_EN_SLIDES;
+  const featuredTemplates =
+    template !== "auto" && !isCoreTemplate(template)
+      ? [...CORE_TEMPLATE_ORDER.slice(0, 4), template]
+      : CORE_TEMPLATE_ORDER;
+  const filteredLibrary = TEMPLATE_ORDER.filter((id) =>
+    themeFilter === "all" ? true : getPresetTokens(id).mode === themeFilter,
+  );
   const langName = formLang === "id" ? "Bahasa Indonesia" : "English";
   const outlineLangName = deck?.deckLang === "id" ? "Bahasa Indonesia" : "English";
   const n = outline.length;
@@ -872,29 +900,59 @@ export function NewDeckPage() {
                   </div>
 
                   <div className="fld">
-                    <span className="label">
-                      <Icon name="layout-template" /> {t(lang, "new.template")}
-                      <span className="opt">{t(lang, "new.templateHint")}</span>
-                    </span>
-                    <div className="tpls">
-                      {TEMPLATE_ORDER.map((id) => (
-                        <button
-                          key={id}
-                          type="button"
-                          className="tpl"
-                          aria-pressed={template === id}
-                          onClick={() => setTemplate(id)}
-                        >
-                          <SlidePreview
-                            slide={authSlides[TEMPLATE_THUMB[id] ?? 0] ?? authSlides[0]}
-                            theme={id}
-                            n={2}
-                            total={8}
-                            frame
-                          />
-                          <b>{TEMPLATE_NAMES[id][lang]}</b>
-                        </button>
-                      ))}
+                    <div className="tpl-head">
+                      <span className="label">
+                        <Icon name="layout-template" /> {t(lang, "new.template")}
+                        <span className="opt">{t(lang, "new.templateHint")}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        onClick={() => setShowThemeLibrary(true)}
+                      >
+                        <Icon name="library" size="sm" />
+                        {t(lang, "new.themeLibrary", { n: TEMPLATE_ORDER.length })}
+                      </button>
+                    </div>
+                    <div className="tpl-grid-wrap">
+                      <button
+                        type="button"
+                        className="tpl tpl-auto"
+                        aria-pressed={template === "auto"}
+                        onClick={() => setTemplate("auto")}
+                      >
+                        <div className="tpl-auto-card">
+                          <Icon name="sparkles" size="lg" />
+                          <span className="tpl-auto-dots" aria-hidden="true">
+                            <i style={{ background: "#38BDF8" }} />
+                            <i style={{ background: "#FDE68A" }} />
+                            <i style={{ background: "#4ADE80" }} />
+                            <i style={{ background: "#F472B6" }} />
+                          </span>
+                        </div>
+                        <b>{t(lang, "new.themeAuto")}</b>
+                        <small>{t(lang, "new.themeAutoSub")}</small>
+                      </button>
+                      <div className="tpls">
+                        {featuredTemplates.map((id) => (
+                          <button
+                            key={id}
+                            type="button"
+                            className="tpl"
+                            aria-pressed={template === id}
+                            onClick={() => setTemplate(id)}
+                          >
+                            <SlidePreview
+                              slide={authSlides[TEMPLATE_THUMB[id] ?? 0] ?? authSlides[0]}
+                              theme={id}
+                              n={2}
+                              total={8}
+                              frame
+                            />
+                            <b>{TEMPLATE_NAMES[id][lang]}</b>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -1116,7 +1174,7 @@ export function NewDeckPage() {
                   <span className="badge lang">{deck.deckLang.toUpperCase()}</span>
                   <span className="badge">
                     <Icon name="layout-template" size="sm" />
-                    {TEMPLATE_NAMES[deck.template][lang]}
+                    {templateDisplayName(deck.template, lang)}
                   </span>
                   <span className={`badge${deck.layoutMode === "auto" ? " accent" : ""}`}>
                     <Icon name="layout-grid" size="sm" />
@@ -1515,7 +1573,7 @@ export function NewDeckPage() {
                     <h2>{t(lang, "deck.readyTitle")}</h2>
                     <p className="small muted">
                       {deck.content.slides.length} {t(lang, "new.stepSlides").toLowerCase()} ·{" "}
-                      {outlineLangName} · {TEMPLATE_NAMES[deck.template][lang]}
+                      {outlineLangName} · {templateDisplayName(deck.template, lang)}
                     </p>
                   </div>
                 </div>
@@ -1552,6 +1610,7 @@ export function NewDeckPage() {
                       <SlidePreview
                         slide={s}
                         theme={deck.content?.template ?? deck.template}
+                        themeTokens={deck.content?.themeTokens}
                         n={i + 1}
                         total={deck.content?.slides.length ?? 0}
                         frame
@@ -1565,6 +1624,60 @@ export function NewDeckPage() {
           )}
         </div>
       </div>
+
+      {showThemeLibrary ? (
+        <Modal
+          wide
+          showClose
+          onClose={() => setShowThemeLibrary(false)}
+          icon="library"
+          title={t(lang, "new.themeLibraryTitle", { n: TEMPLATE_ORDER.length })}
+          subtitle={t(lang, "new.themeLibrarySub")}
+        >
+          <div className="tpl-lib-filters">
+            {(
+              [
+                ["all", t(lang, "new.themeFilterAll")],
+                ["light", t(lang, "new.themeFilterLight")],
+                ["dark", t(lang, "new.themeFilterDark")],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`btn sm${themeFilter === key ? " primary" : ""}`}
+                onClick={() => setThemeFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="tpl-lib-grid">
+            {filteredLibrary.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="tpl"
+                aria-pressed={template === id}
+                onClick={() => {
+                  setTemplate(id);
+                  setShowThemeLibrary(false);
+                }}
+              >
+                <SlidePreview
+                  slide={authSlides[TEMPLATE_THUMB[id] ?? 1] ?? authSlides[0]}
+                  theme={id}
+                  n={2}
+                  total={8}
+                  frame
+                />
+                <b>{TEMPLATE_NAMES[id][lang]}</b>
+                <small>{TEMPLATE_DESC[id][lang]}</small>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      ) : null}
 
       {showKeyModal ? (
         <Modal

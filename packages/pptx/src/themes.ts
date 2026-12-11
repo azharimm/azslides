@@ -1,4 +1,11 @@
-import type { TemplateId } from "@azslides/shared";
+import {
+  type CoreTemplateId,
+  type DeckTemplateId,
+  isCoreTemplate,
+  mixHex,
+  resolveThemePalette,
+  type ThemeTokens,
+} from "@azslides/shared";
 
 /**
  * PPTX theme tokens taken from the design's slides.css (DEV_PLAN v1.1 §4.2).
@@ -48,10 +55,14 @@ export interface PptxTheme {
   topStrip?: boolean;
   lessonBadge?: boolean;
   decoCircles?: boolean;
+  decoCircleColor?: string;
+  decoDotColor?: string;
+  topStripColors?: [string, string, string];
+  decoGlow?: boolean;
   cornerTriangle?: boolean;
 }
 
-export const THEMES: Record<TemplateId, PptxTheme> = {
+export const THEMES: Record<CoreTemplateId, PptxTheme> = {
   minimal: {
     bg: "FFFFFF",
     ink: "18181B",
@@ -203,3 +214,57 @@ export const THEMES: Record<TemplateId, PptxTheme> = {
 };
 
 export const FONTS = { sans: "Plus Jakarta Sans", mono: "JetBrains Mono" } as const;
+
+const hex = (v: string) => v.replace(/^#/, "").toUpperCase();
+
+/** Convert normalized ThemeTokens / extended preset into a native PPTX theme. */
+export function resolvePptxTheme(
+  template: DeckTemplateId,
+  themeTokens?: Partial<ThemeTokens> | null,
+): PptxTheme {
+  if (isCoreTemplate(template) && !themeTokens) {
+    return THEMES[template];
+  }
+  const p = resolveThemePalette(template, themeTokens);
+  const softAccent = hex(mixHex(p.bg, p.accent, p.mode === "dark" ? 0.35 : 0.25));
+  return {
+    bg: hex(p.bg),
+    ink: hex(p.ink),
+    sub: hex(p.sub),
+    kick: hex(p.accent),
+    kickMono: true,
+    kickUppercase: true,
+    accent: hex(p.accent),
+    codeBg: hex(p.codeBg),
+    codeBorder: hex(p.codeBorder),
+    codeInk: hex(p.codeInk),
+    codeKeyword: hex(p.codeKeyword),
+    codeString: hex(p.codeString),
+    codeComment: hex(p.codeComment),
+    codeFunction: hex(p.codeFunction),
+    codeSquare: p.radius === "sharp",
+    codeWindowDots: p.mode === "dark",
+    panelBg: hex(p.panel),
+    panelInk: hex(p.accent),
+    panelLine: hex(p.panelBorder),
+    panelSquare: p.radius === "sharp",
+    nodeBg: hex(p.nodeBg),
+    nodeInk: hex(p.nodeInk),
+    nodeBorder: hex(p.nodeBorder),
+    nodeSquare: p.radius === "sharp",
+    titleSize: 32,
+    coverTitleSize: 44,
+    endTitleSize: 48,
+    quoteMarkColor: hex(p.accent),
+    accentBar: true,
+    topStrip: p.deco === "strip",
+    topStripColors:
+      p.deco === "strip" ? [hex(p.accent), softAccent, hex(p.panelBorder)] : undefined,
+    topRule: p.deco === "rule",
+    decoCircles: p.deco === "circles",
+    decoCircleColor: softAccent,
+    decoDotColor: hex(p.accent),
+    cornerTriangle: p.deco === "corner",
+    decoGlow: p.deco === "glow",
+  };
+}

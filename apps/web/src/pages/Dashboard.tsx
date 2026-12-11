@@ -16,7 +16,7 @@ import { AppTopbar } from "../components/AppTopbar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Modal } from "../components/Modal.tsx";
 import { type PreviewSlide, SlidePreview } from "../components/SlidePreview.tsx";
-import { TEMPLATE_NAMES } from "../examples.ts";
+import { templateDisplayName } from "../examples.ts";
 import { type Lang, t } from "../i18n.ts";
 import { downloadDeckPptx } from "../pptx-download.ts";
 import { useSession } from "../session.tsx";
@@ -656,6 +656,7 @@ function DeckCard({
           frame
           slide={coverSlide(deck)}
           theme={deck.template}
+          themeTokens={deck.content?.themeTokens}
           n={1}
           total={slideTotal}
         />
@@ -707,7 +708,7 @@ function DeckCard({
           <span className="badge lang" title={t(lang, "lang.deck")}>
             {deck.deckLang.toUpperCase()}
           </span>
-          <span>{TEMPLATE_NAMES[deck.template][lang]}</span>
+          <span>{templateDisplayName(deck.template, lang)}</span>
           <span className="sep">•</span>
           <span>{t(lang, "dashboard.slidesCount", { n: slideTotal })}</span>
           <span className="sep">•</span>

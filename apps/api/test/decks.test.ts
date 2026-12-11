@@ -46,11 +46,25 @@ function generationFetch() {
         }),
       );
     } else if (user.includes("Write the full deck")) {
+      const isAutoTheme = user.includes("Theme: auto");
       json = openAiText(
         JSON.stringify({
           title: "Generated Deck",
           dlang: "en",
-          template: "minimal",
+          template: isAutoTheme ? "custom" : "minimal",
+          ...(isAutoTheme
+            ? {
+                themeTokens: {
+                  mode: "dark",
+                  bg: "#0F172A",
+                  ink: "#F8FAFC",
+                  sub: "#94A3B8",
+                  accent: "#38BDF8",
+                  radius: "soft",
+                  deco: "glow",
+                },
+              }
+            : {}),
           layoutMode: "auto",
           slides: [
             { ly: "cover", t: "Generated Deck", sub: "sub" },
@@ -811,5 +825,82 @@ describe("editor + AI revise (Phase 5)", () => {
       baseUrl: "https://tokenharbor.ai/v1",
       accountId: undefined,
     });
+  });
+
+  test("Phase V1: auto theme flow + library template & custom themeTokens patch", async () => {
+    const h = makeHarness();
+    const cookie = await login(h.app, "themev1@example.com");
+    await activateKey(h.app, cookie);
+
+    const created = await (
+      await h.app.request("/decks", {
+        method: "POST",
+        headers: jsonHeaders(cookie),
+        body: JSON.stringify({
+          mode: "topic",
+          input: "Ocean Architecture",
+          slideCount: 5,
+          deckLang: "en",
+          template: "auto",
+          layoutMode: "auto",
+          source: "byok",
+          idempotencyKey: "v1-create",
+        }),
+      })
+    ).json();
+    expect(created.deck.template).toBe("auto");
+    await h.runJob(created.job.id);
+
+    const slidesRes = await (
+      await h.app.request(`/decks/${created.deck.id}/jobs`, {
+        method: "POST",
+        headers: jsonHeaders(cookie),
+        body: JSON.stringify({
+          type: "slides",
+          source: "byok",
+          idempotencyKey: "v1-slides",
+        }),
+      })
+    ).json();
+    await h.runJob(slidesRes.job.id);
+
+    const ready = await (
+      await h.app.request(`/decks/${created.deck.id}`, { headers: { cookie } })
+    ).json();
+    expect(ready.deck.template).toBe("custom");
+    expect(ready.deck.content.template).toBe("custom");
+    expect(ready.deck.content.themeTokens.bg).toBe("#0F172A");
+
+    // Switch to extended library preset -> strips themeTokens cleanly.
+    const toOcean = await h.app.request(`/decks/${created.deck.id}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({ template: "ocean" }),
+    });
+    expect(toOcean.status).toBe(200);
+    const oceanBody = await toOcean.json();
+    expect(oceanBody.deck.template).toBe("ocean");
+    expect(oceanBody.deck.content.themeTokens).toBeUndefined();
+
+    // Patch custom themeTokens -> normalizes contrast and switches template to "custom".
+    const toCustom = await h.app.request(`/decks/${created.deck.id}`, {
+      method: "PATCH",
+      headers: jsonHeaders(cookie),
+      body: JSON.stringify({
+        themeTokens: {
+          mode: "light",
+          bg: "#FFFFFF",
+          ink: "#FAFAFA",
+          sub: "#EEEEEE",
+          accent: "#2563EB",
+          radius: "pill",
+          deco: "strip",
+        },
+      }),
+    });
+    expect(toCustom.status).toBe(200);
+    const customBody = await toCustom.json();
+    expect(customBody.deck.template).toBe("custom");
+    expect(customBody.deck.content.themeTokens.ink).not.toBe("#FAFAFA");
   });
 });

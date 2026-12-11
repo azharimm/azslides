@@ -1,4 +1,4 @@
-import type { TemplateId } from "@azslides/shared";
+import type { CoreTemplateId } from "@azslides/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { apiGetDeck, type DeckContent } from "../api.ts";
@@ -43,7 +43,8 @@ export function PresenterPage() {
 
   const id = window.location.pathname.split("/").filter(Boolean)[1] ?? "";
   const exampleParam = search.get("example");
-  const exampleId = exampleParam && exampleParam in EXAMPLES ? (exampleParam as TemplateId) : null;
+  const exampleId =
+    exampleParam && exampleParam in EXAMPLES ? (exampleParam as CoreTemplateId) : null;
   const isExample = exampleId !== null;
 
   useEffect(() => {
@@ -248,6 +249,7 @@ export function PresenterPage() {
                 showOverflowLine={false}
                 slide={slide}
                 theme={content.template}
+                themeTokens={content.themeTokens}
                 n={safeIdx + 1}
                 total={total}
               />
@@ -284,6 +286,7 @@ export function PresenterPage() {
                   showOverflowLine={false}
                   slide={slide}
                   theme={content.template}
+                  themeTokens={content.themeTokens}
                   n={safeIdx + 1}
                   total={total}
                 />
@@ -304,6 +307,7 @@ export function PresenterPage() {
                       showOverflowLine={false}
                       slide={s}
                       theme={content.template}
+                      themeTokens={content.themeTokens}
                       n={i + 1}
                       total={total}
                     />
@@ -320,6 +324,7 @@ export function PresenterPage() {
                     showOverflowLine={false}
                     slide={nextSlide}
                     theme={content.template}
+                    themeTokens={content.themeTokens}
                     n={safeIdx + 2}
                     total={total}
                   />
@@ -370,6 +375,7 @@ export function PresenterPage() {
                   showOverflowLine={false}
                   slide={s}
                   theme={content.template}
+                  themeTokens={content.themeTokens}
                   n={i + 1}
                   total={total}
                 />

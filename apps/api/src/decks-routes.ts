@@ -2,8 +2,11 @@ import {
   createDeckInputSchema,
   DECK_SOURCES,
   deckSchema,
+  isLibraryTemplate,
   LIMITS,
+  normalizeThemeTokens,
   outlineEditSchema,
+  themeTokensSchema,
 } from "@azslides/shared";
 import type { Hono } from "hono";
 import { todayUtc } from "./ai-store.ts";
@@ -314,19 +317,41 @@ export function registerDeckRoutes(app: App, options: JobRuntimeOptions = {}) {
       patch.title = title;
       if (deck.content) patch.content = { ...deck.content, title };
     }
-    if (body.template !== undefined) {
-      const templates = ["minimal", "technical", "editorial", "lesson", "pitch"];
-      if (!templates.includes(String(body.template)))
-        return c.json({ code: "invalid_template" }, 400);
-      patch.template = body.template as DeckRecord["template"];
+    if (body.themeTokens !== undefined) {
+      if (deck.status !== "ready" || !deck.content) return c.json({ code: "not_ready" }, 409);
+      const parsedTokens = themeTokensSchema.safeParse(body.themeTokens);
+      if (!parsedTokens.success) return c.json({ code: "invalid_theme" }, 400);
+      const normalized = normalizeThemeTokens(parsedTokens.data);
       const base = patch.content ?? deck.content;
-      if (base) patch.content = { ...base, template: patch.template };
+      patch.template = "custom";
+      patch.content = { ...base, template: "custom", themeTokens: normalized };
+    }
+    if (body.template !== undefined) {
+      const tpl = String(body.template);
+      if (isLibraryTemplate(tpl)) {
+        patch.template = tpl;
+        const base = patch.content ?? deck.content;
+        if (base && body.themeTokens === undefined) {
+          const { themeTokens: _drop, ...rest } = base;
+          patch.content = { ...rest, template: tpl };
+        }
+      } else if (tpl === "custom") {
+        const base = patch.content ?? deck.content;
+        if (!base?.themeTokens) return c.json({ code: "invalid_template" }, 400);
+        patch.template = "custom";
+        patch.content = { ...base, template: "custom" };
+      } else {
+        return c.json({ code: "invalid_template" }, 400);
+      }
     }
     if (body.content !== undefined) {
       if (deck.status !== "ready" || !deck.content) return c.json({ code: "not_ready" }, 409);
       const parsedContent = deckSchema.safeParse(body.content);
       if (!parsedContent.success) return c.json({ code: "invalid_content" }, 400);
-      const content = parsedContent.data;
+      const rawContent = parsedContent.data;
+      const content = rawContent.themeTokens
+        ? { ...rawContent, themeTokens: normalizeThemeTokens(rawContent.themeTokens) }
+        : rawContent;
       const first = content.slides[0];
       const last = content.slides[content.slides.length - 1];
       if (content.dlang !== deck.deckLang || first?.ly !== "cover" || last?.ly !== "end") {

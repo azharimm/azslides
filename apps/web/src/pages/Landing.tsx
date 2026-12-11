@@ -1,4 +1,4 @@
-import type { TemplateId } from "@azslides/shared";
+import type { CoreTemplateId } from "@azslides/shared";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { scrollToLandingSection } from "../components/Chrome.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
@@ -8,10 +8,10 @@ import {
   AUTH_EN_SLIDES,
   AUTH_ID_SLIDES,
   AUTH_OUTLINE,
+  CORE_TEMPLATE_ORDER,
   EXAMPLES,
   HERO_DECK,
   TEMPLATE_NAMES,
-  TEMPLATE_ORDER,
 } from "../examples.ts";
 import { bi } from "../i18n.ts";
 import { useSession } from "../session.tsx";
@@ -306,7 +306,7 @@ function Hero({ lang }: { lang: "en" | "id" }) {
 /** Interactive Examples stage (design landing.js): tab per template. */
 function ExamplesStage({ lang }: { lang: "en" | "id" }) {
   const L = (en: string, id: string) => bi(lang, en, id);
-  const [ex, setEx] = useState<TemplateId>("minimal");
+  const [ex, setEx] = useState<CoreTemplateId>("minimal");
   const [ei, setEi] = useState(0);
   const data = EXAMPLES[ex];
   const total = data.slides.length;
@@ -315,7 +315,7 @@ function ExamplesStage({ lang }: { lang: "en" | "id" }) {
   return (
     <div className="ex rv in">
       <div className="ex-tabs seg" role="tablist">
-        {TEMPLATE_ORDER.map((id) => (
+        {CORE_TEMPLATE_ORDER.map((id) => (
           <button
             key={id}
             type="button"

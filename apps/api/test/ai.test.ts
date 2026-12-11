@@ -181,6 +181,69 @@ describe("structured generation with one auto-repair (F06)", () => {
     expect(out.ly).toBe("bullets");
     expect(out.t).toBe("New");
   });
+
+  test("auto theme generation normalizes AI themeTokens and repairs if missing", async () => {
+    let calls = 0;
+    const baseSlides = [
+      { ly: "cover", t: "T", sub: "s" },
+      { ly: "bullets", t: "B", items: ["one"] },
+      { ly: "code", t: "C", code: "const a=1" },
+      { ly: "diagram", t: "D", nodes: ["A", "B"], edges: ["x"] },
+      { ly: "end", t: "Bye" },
+    ];
+    const ff = fakeFetch(() => {
+      calls++;
+      if (calls === 1) {
+        return {
+          json: openAiText(
+            JSON.stringify({
+              title: "T",
+              dlang: "en",
+              template: "minimal",
+              layoutMode: "auto",
+              slides: baseSlides,
+            }),
+          ),
+        };
+      }
+      return {
+        json: openAiText(
+          JSON.stringify({
+            title: "T",
+            dlang: "en",
+            template: "custom",
+            themeTokens: {
+              mode: "dark",
+              bg: "#0B1020",
+              ink: "#111111", // intentionally low-contrast to verify normalization
+              sub: "#1E293B",
+              accent: "#38BDF8",
+              radius: "soft",
+              deco: "glow",
+            },
+            layoutMode: "auto",
+            slides: baseSlides,
+          }),
+        ),
+      };
+    });
+    const deck = await generateDeck(
+      OPENAI,
+      {
+        outline: { slides: baseSlides.map((s) => ({ t: s.t })) },
+        deckLang: "en",
+        template: "auto",
+        layoutMode: "auto",
+        slideCount: 5,
+      },
+      "source",
+      { fetchFn: ff },
+    );
+    expect(calls).toBe(2);
+    expect(deck.template).toBe("custom");
+    expect(deck.themeTokens?.mode).toBe("dark");
+    expect(deck.themeTokens?.ink).not.toBe("#111111");
+  });
 });
 
 describe("credit ledger (F05)", () => {

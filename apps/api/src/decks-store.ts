@@ -1,4 +1,10 @@
-import type { DeckDocument, DeckSource, Outline, SlideBlock, TemplateId } from "@azslides/shared";
+import type {
+  DeckDocument,
+  DeckSource,
+  DeckTemplateChoice,
+  Outline,
+  SlideBlock,
+} from "@azslides/shared";
 import type { D1DatabaseLike } from "./types.ts";
 
 export type DeckStatus = "draft_outline" | "ready";
@@ -27,7 +33,7 @@ export interface DeckRecord {
   userId: string;
   title: string;
   deckLang: "en" | "id";
-  template: TemplateId;
+  template: DeckTemplateChoice;
   layoutMode: "auto" | "manual";
   manualLayout: string | null;
   slideCount: number;
@@ -205,7 +211,7 @@ function rowToDeck(r: DeckRow): DeckRecord {
     userId: r.user_id,
     title: r.title,
     deckLang: r.deck_lang === "id" ? "id" : "en",
-    template: r.template as TemplateId,
+    template: r.template as DeckTemplateChoice,
     layoutMode: r.layout_mode === "manual" ? "manual" : "auto",
     manualLayout: r.manual_layout,
     slideCount: r.slide_count,

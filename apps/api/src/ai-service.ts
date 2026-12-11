@@ -1,11 +1,12 @@
 import {
   type DeckDocument,
+  type DeckTemplateChoice,
   deckSchema,
+  normalizeThemeTokens,
   type Outline,
   outlineSchema,
   type SlideBlock,
   slideSchema,
-  type TemplateId,
 } from "@azslides/shared";
 import type { ZodType } from "zod";
 import { chatText, type ProviderCreds, ProviderError } from "./providers.ts";
@@ -102,7 +103,7 @@ export async function generateOutline(
 export interface DeckInput {
   outline: Outline;
   deckLang: "en" | "id";
-  template: TemplateId;
+  template: DeckTemplateChoice;
   layoutMode: "auto" | "manual";
   /** When layoutMode is "manual", every middle slide must use this layout. */
   manualLayout?: string;
@@ -124,31 +125,48 @@ export async function generateDeck(
 ): Promise<DeckDocument> {
   const langName = input.deckLang === "id" ? "Bahasa Indonesia" : "English";
   const manual = input.layoutMode === "manual" ? (input.manualLayout ?? "bullets") : null;
+  const isAutoTheme = input.template === "auto";
+  const themeInstruction = isAutoTheme
+    ? `Theme: auto. Choose a cohesive light or dark visual theme suited to the topic and audience, set "template": "custom", and include "themeTokens": {"mode":"light"|"dark","bg":"#RRGGBB","ink":"#RRGGBB","sub":"#RRGGBB","accent":"#RRGGBB","panel":"#RRGGBB","radius":"sharp"|"soft"|"pill","deco":"none"|"strip"|"rule"|"circles"|"corner"|"glow"} with strong readable contrast.`
+    : `Template: ${input.template}.`;
+  const jsonShape = isAutoTheme
+    ? `{"title": string, "dlang": "${input.deckLang}", "template": "custom", "themeTokens": {...}, "layoutMode": "${input.layoutMode}", "slides": [ ... ]}`
+    : `{"title": string, "dlang": "${input.deckLang}", "template": "${input.template}", "layoutMode": "${input.layoutMode}", "slides": [ ... ]}`;
   const user =
     `Write the full deck in ${langName} following this outline exactly (${input.slideCount} slides, same titles/order).\n` +
-    `Template: ${input.template}. Layout mode: ${input.layoutMode} (cover/end fixed; ${
+    `${themeInstruction} Layout mode: ${input.layoutMode} (cover/end fixed; ${
       manual
         ? `use layout "${manual}" for every middle slide, unless the outline item for that slide specifies a different "ly" override`
         : 'choose a fitting layout per slide, respect any per-slide "ly" override in the outline, and avoid the same layout twice in a row'
     }).\n\n` +
-    `JSON shape: {"title": string, "dlang": "${input.deckLang}", "template": "${input.template}", "layoutMode": "${input.layoutMode}", "slides": [ ... ]}\n` +
+    `JSON shape: ${jsonShape}\n` +
     `${LAYOUT_SPEC}\n\nOutline:\n${wrapData(JSON.stringify(input.outline))}\n\nSource material:\n${wrapData(source)}`;
-  return generateStructured(creds, SYSTEM_BASE, user, deckSchema, {
+  const deck = await generateStructured(creds, SYSTEM_BASE, user, deckSchema, {
     ...opts,
     validateExtra: (v) => {
-      const deck = v as DeckDocument;
-      if (deck.slides.length !== input.slideCount) {
-        return `deck must have exactly ${input.slideCount} slides, got ${deck.slides.length}`;
+      const d = v as DeckDocument;
+      if (d.slides.length !== input.slideCount) {
+        return `deck must have exactly ${input.slideCount} slides, got ${d.slides.length}`;
       }
-      for (let i = 1; i < deck.slides.length - 1; i++) {
+      if (isAutoTheme && (d.template !== "custom" || !d.themeTokens)) {
+        return 'when theme is auto, set "template": "custom" and include "themeTokens"';
+      }
+      for (let i = 1; i < d.slides.length - 1; i++) {
         const expected = input.outline.slides[i]?.ly ?? manual;
-        if (expected && deck.slides[i]?.ly !== expected) {
-          return `slide ${i + 1} must use layout "${expected}", got "${deck.slides[i]?.ly}"`;
+        if (expected && d.slides[i]?.ly !== expected) {
+          return `slide ${i + 1} must use layout "${expected}", got "${d.slides[i]?.ly}"`;
         }
       }
       return null;
     },
   });
+  if (deck.themeTokens) {
+    return { ...deck, themeTokens: normalizeThemeTokens(deck.themeTokens) };
+  }
+  if (input.template !== "auto" && input.template !== "custom") {
+    return { ...deck, template: input.template };
+  }
+  return deck;
 }
 
 export type ReviseAction = "shorten" | "clarify" | "custom";
