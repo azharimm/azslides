@@ -644,6 +644,10 @@ function DeckCard({
     deck.latestJob &&
     ["queued", "outlining", "writing", "validating"].includes(deck.latestJob.status);
   const slideTotal = deck.content?.slides.length ?? deck.outline?.slides.length ?? deck.slideCount;
+  const warnText =
+    !failed && !generating && deck.status !== "draft_outline" && deck.warningSlides > 0
+      ? t(lang, "dashboard.tooLong", { n: deck.warningSlides })
+      : null;
   return (
     <article
       className={`dk${failed ? " fail" : ""}`}
@@ -660,6 +664,12 @@ function DeckCard({
           n={1}
           total={slideTotal}
         />
+        {warnText ? (
+          <span className="warn" title={warnText}>
+            <Icon name="triangle-alert" />
+            <span className="sr-only">{warnText}</span>
+          </span>
+        ) : null}
       </a>
       <div className="dk-bd">
         <div className="dk-t">
@@ -748,13 +758,6 @@ function DeckCard({
             >
               {t(lang, "dashboard.continue")}
             </a>
-          </div>
-        ) : deck.warningSlides > 0 ? (
-          <div>
-            <span className="badge warn">
-              <Icon name="triangle-alert" size="sm" />
-              {t(lang, "dashboard.tooLong", { n: deck.warningSlides })}
-            </span>
           </div>
         ) : null}
       </div>
