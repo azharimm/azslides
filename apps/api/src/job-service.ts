@@ -380,6 +380,23 @@ export async function processJob(deps: JobDeps, jobId: string): Promise<void> {
     await deps.deckStore.updateJob(job.id, { status: "done", errorCode: null });
   } catch (e) {
     const code = e instanceof ProviderError ? e.code : "invalid";
+    if (e instanceof ProviderError) {
+      // Content-free diagnostics: never log prompts, replies, or API keys.
+      console.warn(
+        JSON.stringify({
+          event: "ai_job_failed",
+          jobId: job.id,
+          jobType: job.type,
+          source: job.source,
+          provider: creds.provider,
+          model: creds.model ?? null,
+          code,
+          finishReason: e.diagnostics?.finishReason ?? null,
+          usage: e.diagnostics?.usage ?? null,
+          maxTokens: e.diagnostics?.maxTokens ?? null,
+        }),
+      );
+    }
     await failJob(deps, job, deck, code);
   }
 }

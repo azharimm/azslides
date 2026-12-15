@@ -46,15 +46,27 @@ export type ProviderErrorCode =
   | "timeout"
   | "expired"
   | "config"
-  | "invalid";
+  | "invalid"
+  | "truncated";
+
+/** Safe, content-free metadata for diagnosing failed provider replies. */
+export interface ProviderDiagnostics {
+  finishReason?: string | null;
+  usage?: { promptTokens?: number; completionTokens?: number } | null;
+  maxTokens?: number;
+}
 
 export class ProviderError extends Error {
+  diagnostics?: ProviderDiagnostics;
+
   constructor(
     public code: ProviderErrorCode,
     message: string = code,
+    diagnostics?: ProviderDiagnostics,
   ) {
     super(message);
     this.name = "ProviderError";
+    this.diagnostics = diagnostics;
   }
 }
 
@@ -97,6 +109,34 @@ export interface ChatRequest {
   user: string;
   timeoutMs?: number;
   maxTokens?: number;
+}
+
+/** Output budget for structured slide generation (10 slides need ~6.8k tokens). */
+export const MAX_OUTPUT_TOKENS = 8192;
+export const DEFAULT_MAX_TOKENS = 4096;
+/** Used only when a provider/model rejects the higher max_tokens value. */
+export const FALLBACK_MAX_TOKENS = 4096;
+
+export type ChatFinishReason = "stop" | "length" | "content_filter" | "other" | "unknown";
+
+export interface ChatUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+}
+
+export interface ChatResult {
+  text: string;
+  finishReason: ChatFinishReason;
+  truncated: boolean;
+  usage: ChatUsage | null;
+  maxTokens: number;
+}
+
+export interface ChatOptions {
+  fetchFn?: typeof fetch;
+  workersAi?: WorkersAiBinding;
+  /** Called once if the provider rejects the requested max_tokens and a lower retry is used. */
+  onLimitFallback?: (info: { requested: number; fallback: number; provider: ProviderId }) => void;
 }
 
 interface WorkersAiBinding {
@@ -332,120 +372,271 @@ function openAiBase(creds: ProviderCreds): string {
   }
 }
 
+function normalizeFinishReason(raw: unknown): ChatFinishReason {
+  if (typeof raw !== "string" || !raw.trim()) return "unknown";
+  const v = raw.trim().toLowerCase();
+  if (v === "length" || v === "max_tokens" || v === "max_output_tokens") return "length";
+  if (v === "stop" || v === "end_turn" || v === "stop_sequence" || v === "eos") return "stop";
+  if (
+    v === "content_filter" ||
+    v === "safety" ||
+    v === "recitation" ||
+    v === "blocklist" ||
+    v === "prohibited_content" ||
+    v === "spii"
+  ) {
+    return "content_filter";
+  }
+  return "other";
+}
+
+function usageOf(prompt: unknown, completion: unknown): ChatUsage | null {
+  const usage: ChatUsage = {};
+  if (typeof prompt === "number" && Number.isFinite(prompt)) usage.promptTokens = prompt;
+  if (typeof completion === "number" && Number.isFinite(completion)) {
+    usage.completionTokens = completion;
+  }
+  return usage.promptTokens !== undefined || usage.completionTokens !== undefined ? usage : null;
+}
+
+/** True only for a 400 that says the requested output-token cap is unsupported or too high. */
+function rejectsMaxTokens(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const root = body as Record<string, unknown>;
+  const err = root.error;
+  const src = err && typeof err === "object" ? (err as Record<string, unknown>) : root;
+  const hint = [src.code, src.type, src.param, src.message, root.message]
+    .filter((v): v is string => typeof v === "string")
+    .join(" ")
+    .toLowerCase();
+  if (!/max[_ ]?(output[_ ]?)?tokens|maxoutputtokens|output token/.test(hint)) return false;
+  return /too (large|big|high|long)|exceed|maximum|at most|max(imum)? (is|of|=)|<=|less than|not support|unsupported|out of range|limit/.test(
+    hint,
+  );
+}
+
+async function ensureChatOk(res: Response, maxTokens: number): Promise<"retry_lower" | null> {
+  if (res.ok) return null;
+  if (res.status === 400) {
+    const body = await res.json().catch(() => null);
+    if (maxTokens > FALLBACK_MAX_TOKENS && rejectsMaxTokens(body)) return "retry_lower";
+    throw new ProviderError(classify400Body(body));
+  }
+  throw new ProviderError(mapStatusToErrorCode(res.status));
+}
+
 /**
- * One chat completion returning plain text. All provider quirks live here;
- * callers (ai-service) own JSON parsing/validation/repair.
+ * One chat completion with finish-reason and usage metadata. All provider quirks live here;
+ * callers (ai-service) own JSON parsing/validation/repair. When a provider rejects the
+ * requested output cap (e.g. 8192 on a 4096-token model), the request is retried once at
+ * FALLBACK_MAX_TOKENS.
  */
-export async function chatText(
+export async function chatCompletion(
   creds: ProviderCreds,
   req: ChatRequest,
-  options: { fetchFn?: typeof fetch; workersAi?: WorkersAiBinding } = {},
-): Promise<string> {
+  options: ChatOptions = {},
+): Promise<ChatResult> {
   const fetchFn = options.fetchFn ?? fetch;
   const timeoutMs = req.timeoutMs ?? 60_000;
   const model = resolveModel(creds);
+  const requestedMax = req.maxTokens ?? DEFAULT_MAX_TOKENS;
 
-  if (creds.provider === "anthropic") {
-    const res = await timedFetch(
-      fetchFn,
-      "https://api.anthropic.com/v1/messages",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": creds.apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: req.maxTokens ?? 4096,
-          system: req.system,
-          messages: [{ role: "user", content: req.user }],
-        }),
-      },
-      timeoutMs,
-    );
-    await expectOk(res);
-    const body = (await res.json()) as { content?: { type?: string; text?: string }[] };
-    const text = (body.content ?? [])
-      .filter((b) => b.type === "text")
-      .map((b) => b.text ?? "")
-      .join("");
-    if (!text) throw new ProviderError("invalid", "empty_response");
-    return text;
-  }
+  const finish = (
+    text: string,
+    rawFinish: unknown,
+    usage: ChatUsage | null,
+    maxTokens: number,
+  ): ChatResult => {
+    const finishReason = normalizeFinishReason(rawFinish);
+    return { text, finishReason, truncated: finishReason === "length", usage, maxTokens };
+  };
 
-  if (creds.provider === "google") {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const res = await timedFetch(
-      fetchFn,
-      url,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": creds.apiKey },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: req.system }] },
-          contents: [{ role: "user", parts: [{ text: req.user }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: req.maxTokens ?? 4096,
+  const requestOnce = async (maxTokens: number): Promise<ChatResult | "retry_lower"> => {
+    if (creds.provider === "anthropic") {
+      const res = await timedFetch(
+        fetchFn,
+        "https://api.anthropic.com/v1/messages",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": creds.apiKey,
+            "anthropic-version": "2023-06-01",
           },
-        }),
-      },
-      timeoutMs,
-    );
-    await expectOk(res);
-    const body = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const text = (body.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-    if (!text) throw new ProviderError("invalid", "empty_response");
-    return text;
-  }
+          body: JSON.stringify({
+            model,
+            max_tokens: maxTokens,
+            system: req.system,
+            messages: [{ role: "user", content: req.user }],
+          }),
+        },
+        timeoutMs,
+      );
+      const retry = await ensureChatOk(res, maxTokens);
+      if (retry) return retry;
+      const body = (await res.json()) as {
+        content?: { type?: string; text?: string }[];
+        stop_reason?: string | null;
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+      const text = (body.content ?? [])
+        .filter((b) => b.type === "text")
+        .map((b) => b.text ?? "")
+        .join("");
+      if (!text) throw new ProviderError("invalid", "empty_response");
+      return finish(
+        text,
+        body.stop_reason,
+        usageOf(body.usage?.input_tokens, body.usage?.output_tokens),
+        maxTokens,
+      );
+    }
 
-  if (creds.provider === "workers-ai" && options.workersAi) {
-    const out = (await options.workersAi.run(model, {
-      messages: [
-        { role: "system", content: req.system },
-        { role: "user", content: req.user },
-      ],
-    })) as { response?: string };
-    if (!out.response) throw new ProviderError("invalid", "empty_response");
-    return out.response;
-  }
+    if (creds.provider === "google") {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const res = await timedFetch(
+        fetchFn,
+        url,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": creds.apiKey },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: req.system }] },
+            contents: [{ role: "user", parts: [{ text: req.user }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              maxOutputTokens: maxTokens,
+            },
+          }),
+        },
+        timeoutMs,
+      );
+      const retry = await ensureChatOk(res, maxTokens);
+      if (retry) return retry;
+      const body = (await res.json()) as {
+        candidates?: {
+          content?: { parts?: { text?: string }[] };
+          finishReason?: string | null;
+          finish_reason?: string | null;
+        }[];
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+        };
+      };
+      const candidate = body.candidates?.[0];
+      const text = (candidate?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+      if (!text) throw new ProviderError("invalid", "empty_response");
+      return finish(
+        text,
+        candidate?.finishReason ?? candidate?.finish_reason,
+        usageOf(body.usageMetadata?.promptTokenCount, body.usageMetadata?.candidatesTokenCount),
+        maxTokens,
+      );
+    }
 
-  // OpenAI-compatible family: openai, deepseek, workers-ai (REST), openai-compatible.
-  const base = openAiBase(creds);
-  const isNativeJsonMode = creds.provider === "openai" || creds.provider === "deepseek";
-  const res = await timedFetch(
-    fetchFn,
-    `${base}/chat/completions`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${creds.apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
+    if (creds.provider === "workers-ai" && options.workersAi) {
+      const out = (await options.workersAi.run(model, {
         messages: [
           { role: "system", content: req.system },
           { role: "user", content: req.user },
         ],
-        ...(isNativeJsonMode ? { response_format: { type: "json_object" } } : {}),
-        max_tokens: req.maxTokens ?? 4096,
-      }),
-    },
-    timeoutMs,
-  );
-  await expectOk(res);
-  let body: { choices?: { message?: { content?: string } }[] };
-  try {
-    body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  } catch {
-    throw new ProviderError("invalid", "invalid_json");
+        max_tokens: maxTokens,
+      })) as {
+        response?: string;
+        finish_reason?: string | null;
+        finishReason?: string | null;
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          input_tokens?: number;
+          output_tokens?: number;
+        };
+      };
+      if (!out.response) throw new ProviderError("invalid", "empty_response");
+      return finish(
+        out.response,
+        out.finish_reason ?? out.finishReason,
+        usageOf(
+          out.usage?.prompt_tokens ?? out.usage?.input_tokens,
+          out.usage?.completion_tokens ?? out.usage?.output_tokens,
+        ),
+        maxTokens,
+      );
+    }
+
+    // OpenAI-compatible family: openai, deepseek, workers-ai (REST), openai-compatible.
+    const base = openAiBase(creds);
+    const isNativeJsonMode = creds.provider === "openai" || creds.provider === "deepseek";
+    const res = await timedFetch(
+      fetchFn,
+      `${base}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${creds.apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: req.system },
+            { role: "user", content: req.user },
+          ],
+          ...(isNativeJsonMode ? { response_format: { type: "json_object" } } : {}),
+          max_tokens: maxTokens,
+        }),
+      },
+      timeoutMs,
+    );
+    const retry = await ensureChatOk(res, maxTokens);
+    if (retry) return retry;
+    let body: {
+      choices?: { message?: { content?: string }; finish_reason?: string | null }[];
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        input_tokens?: number;
+        output_tokens?: number;
+      };
+    };
+    try {
+      body = (await res.json()) as typeof body;
+    } catch {
+      throw new ProviderError("invalid", "invalid_json");
+    }
+    const choice = body.choices?.[0];
+    const text = choice?.message?.content ?? "";
+    if (!text) throw new ProviderError("invalid", "empty_response");
+    return finish(
+      text,
+      choice?.finish_reason,
+      usageOf(
+        body.usage?.prompt_tokens ?? body.usage?.input_tokens,
+        body.usage?.completion_tokens ?? body.usage?.output_tokens,
+      ),
+      maxTokens,
+    );
+  };
+
+  let out = await requestOnce(requestedMax);
+  if (out === "retry_lower") {
+    options.onLimitFallback?.({
+      requested: requestedMax,
+      fallback: FALLBACK_MAX_TOKENS,
+      provider: creds.provider,
+    });
+    out = await requestOnce(FALLBACK_MAX_TOKENS);
+    if (out === "retry_lower") throw new ProviderError("model", "max_tokens_rejected");
   }
-  const text = body.choices?.[0]?.message?.content ?? "";
-  if (!text) throw new ProviderError("invalid", "empty_response");
-  return text;
+  return out;
+}
+
+/** Back-compat helper returning plain text. Prefer chatCompletion when finish reason matters. */
+export async function chatText(
+  creds: ProviderCreds,
+  req: ChatRequest,
+  options: ChatOptions = {},
+): Promise<string> {
+  return (await chatCompletion(creds, req, options)).text;
 }

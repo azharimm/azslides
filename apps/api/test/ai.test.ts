@@ -3,7 +3,7 @@ import { generateDeck, generateOutline, reviseSlide } from "../src/ai-service.ts
 import { InMemoryAiStore } from "../src/ai-store.ts";
 import { createApp } from "../src/auth.ts";
 import { InMemoryKv } from "../src/kv.ts";
-import { chatText, type ProviderCreds, ProviderError } from "../src/providers.ts";
+import { chatCompletion, chatText, type ProviderCreds, ProviderError } from "../src/providers.ts";
 import { checkRateLimit } from "../src/rate-limit.ts";
 import { InMemoryStore } from "../src/store.ts";
 
@@ -12,6 +12,7 @@ const OPENAI: ProviderCreds = { provider: "openai", apiKey: "sk-test", model: "t
 interface FakeBody {
   model?: string;
   messages?: { role: string; content: string }[];
+  max_tokens?: number;
 }
 
 function fakeFetch(
@@ -35,7 +36,42 @@ function fakeFetch(
   }) as typeof fetch;
 }
 
-const openAiText = (text: string) => ({ choices: [{ message: { content: text } }] });
+const openAiText = (
+  text: string,
+  extra: { finish_reason?: string; prompt_tokens?: number; completion_tokens?: number } = {},
+) => ({
+  choices: [{ message: { content: text }, finish_reason: extra.finish_reason ?? "stop" }],
+  ...(extra.prompt_tokens !== undefined || extra.completion_tokens !== undefined
+    ? {
+        usage: {
+          prompt_tokens: extra.prompt_tokens,
+          completion_tokens: extra.completion_tokens,
+        },
+      }
+    : {}),
+});
+
+const baseDeckJson = {
+  title: "T",
+  dlang: "en",
+  template: "minimal",
+  layoutMode: "auto",
+  slides: [
+    { ly: "cover", t: "T", sub: "s" },
+    { ly: "bullets", t: "B", items: ["one"] },
+    { ly: "code", t: "C", code: "const a=1" },
+    { ly: "diagram", t: "D", nodes: ["A", "B"], edges: ["x"] },
+    { ly: "end", t: "Bye" },
+  ],
+};
+
+const baseDeckInput = {
+  outline: { slides: baseDeckJson.slides.map((s) => ({ t: s.t })) },
+  deckLang: "en" as const,
+  template: "minimal" as const,
+  layoutMode: "auto" as const,
+  slideCount: 5,
+};
 
 describe("providers", () => {
   test("openai chat parses content and sends auth header shape", async () => {
@@ -111,6 +147,56 @@ describe("providers", () => {
     ).catch((e: unknown) => e);
     expect((err as ProviderError).code).toBe("model");
   });
+
+  test("detects truncated replies for openai, anthropic, and google finish reasons", async () => {
+    const ffOpenAi = fakeFetch(() => ({
+      json: openAiText('{"a":', {
+        finish_reason: "length",
+        prompt_tokens: 12,
+        completion_tokens: 8192,
+      }),
+    }));
+    const res = await chatCompletion(
+      OPENAI,
+      { system: "s", user: "u", maxTokens: 8192 },
+      { fetchFn: ffOpenAi },
+    );
+    expect(res.truncated).toBe(true);
+    expect(res.finishReason).toBe("length");
+    expect(res.usage).toEqual({ promptTokens: 12, completionTokens: 8192 });
+    expect(res.maxTokens).toBe(8192);
+
+    const ffAnth = fakeFetch(() => ({
+      json: {
+        content: [{ type: "text", text: "{" }],
+        stop_reason: "max_tokens",
+        usage: { input_tokens: 5, output_tokens: 4096 },
+      },
+    }));
+    const resA = await chatCompletion(
+      { provider: "anthropic", apiKey: "k", model: "claude-test" },
+      { system: "s", user: "u" },
+      { fetchFn: ffAnth },
+    );
+    expect(resA.truncated).toBe(true);
+    expect(resA.finishReason).toBe("length");
+    expect(resA.usage).toEqual({ promptTokens: 5, completionTokens: 4096 });
+
+    const ffGoogle = fakeFetch(() => ({
+      json: {
+        candidates: [{ content: { parts: [{ text: "{" }] }, finishReason: "MAX_TOKENS" }],
+        usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 8192 },
+      },
+    }));
+    const resG = await chatCompletion(
+      { provider: "google", apiKey: "k", model: "gemini-test" },
+      { system: "s", user: "u" },
+      { fetchFn: ffGoogle },
+    );
+    expect(resG.truncated).toBe(true);
+    expect(resG.finishReason).toBe("length");
+    expect(resG.usage).toEqual({ promptTokens: 7, completionTokens: 8192 });
+  });
 });
 
 describe("structured generation with one auto-repair (F06)", () => {
@@ -166,6 +252,116 @@ describe("structured generation with one auto-repair (F06)", () => {
       { fetchFn: ff },
     );
     expect(deck.slides).toHaveLength(5);
+  });
+
+  test("deck generation requests 8192 output tokens and concise speaker notes", async () => {
+    const bodies: FakeBody[] = [];
+    const ff = fakeFetch((body) => {
+      if (body) bodies.push(body);
+      return { json: openAiText(JSON.stringify(baseDeckJson)) };
+    });
+    const deck = await generateDeck(OPENAI, baseDeckInput, "source", { fetchFn: ff });
+    expect(deck.slides).toHaveLength(5);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.max_tokens).toBe(8192);
+    const userPrompt = bodies[0]?.messages?.find((m) => m.role === "user")?.content ?? "";
+    expect(userPrompt).toContain("1-2 short sentences per slide");
+    expect(userPrompt).toContain('"notes": 1-2 short speaker sentences');
+  });
+
+  test("truncated deck reply triggers concise repair and succeeds", async () => {
+    const bodies: FakeBody[] = [];
+    let calls = 0;
+    const ff = fakeFetch((body) => {
+      if (body) bodies.push(body);
+      calls++;
+      if (calls === 1) {
+        return {
+          json: openAiText('{"title":"T","slides":[{"ly":"cover","t":"T"', {
+            finish_reason: "length",
+            prompt_tokens: 1200,
+            completion_tokens: 8192,
+          }),
+        };
+      }
+      return {
+        json: openAiText(JSON.stringify(baseDeckJson), {
+          finish_reason: "stop",
+          completion_tokens: 500,
+        }),
+      };
+    });
+    const deck = await generateDeck(OPENAI, baseDeckInput, "source", { fetchFn: ff });
+    expect(deck.slides).toHaveLength(5);
+    expect(calls).toBe(2);
+    expect(bodies[0]?.max_tokens).toBe(8192);
+    expect(bodies[1]?.max_tokens).toBe(8192);
+    const repairPrompt = bodies[1]?.messages?.find((m) => m.role === "user")?.content ?? "";
+    expect(repairPrompt).toContain("cut off by the output token limit");
+    expect(repairPrompt).toContain("shorten speaker notes to 1-2 short sentences");
+  });
+
+  test("double truncation surfaces truncated error with diagnostics, not invalid", async () => {
+    const ff = fakeFetch(() => ({
+      json: openAiText('{"title":"T","slides":[', {
+        finish_reason: "length",
+        prompt_tokens: 1200,
+        completion_tokens: 8192,
+      }),
+    }));
+    const err = await generateDeck(OPENAI, baseDeckInput, "source", { fetchFn: ff }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ProviderError);
+    expect((err as ProviderError).code).toBe("truncated");
+    expect((err as ProviderError).message).toBe("reply_truncated:length");
+    expect((err as ProviderError).diagnostics).toEqual({
+      finishReason: "length",
+      usage: { promptTokens: 1200, completionTokens: 8192 },
+      maxTokens: 8192,
+    });
+  });
+
+  test("rejected 8192 cap falls back to 4096 and keeps the lower cap on repair", async () => {
+    const seen: number[] = [];
+    let calls = 0;
+    const ff = fakeFetch((body) => {
+      seen.push(body?.max_tokens ?? 0);
+      calls++;
+      if (calls === 1) {
+        return {
+          status: 400,
+          json: {
+            error: {
+              message:
+                "max_tokens is too large: 8192. This model supports at most 4096 completion tokens.",
+              type: "invalid_request_error",
+            },
+          },
+        };
+      }
+      if (calls === 2) return { json: openAiText("not json", { finish_reason: "stop" }) };
+      return { json: openAiText(JSON.stringify(baseDeckJson), { finish_reason: "stop" }) };
+    });
+    const deck = await generateDeck(OPENAI, baseDeckInput, "source", { fetchFn: ff });
+    expect(deck.slides).toHaveLength(5);
+    expect(seen).toEqual([8192, 4096, 4096]);
+  });
+
+  test("unrelated 400 error does not fall back or repair", async () => {
+    let calls = 0;
+    const ff = fakeFetch(() => {
+      calls++;
+      return {
+        status: 400,
+        json: { error: { code: "invalid_api_key", message: "bad key" } },
+      };
+    });
+    const err = await generateDeck(OPENAI, baseDeckInput, "source", { fetchFn: ff }).catch(
+      (e: unknown) => e,
+    );
+    expect((err as ProviderError).code).toBe("rejected");
+    expect(calls).toBe(1);
   });
 
   test("reviseSlide keeps the same layout type", async () => {

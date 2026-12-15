@@ -9,7 +9,15 @@ import {
   slideSchema,
 } from "@azslides/shared";
 import type { ZodType } from "zod";
-import { chatText, type ProviderCreds, ProviderError } from "./providers.ts";
+import {
+  chatCompletion,
+  chatText,
+  DEFAULT_MAX_TOKENS,
+  MAX_OUTPUT_TOKENS,
+  type ProviderCreds,
+  type ProviderDiagnostics,
+  ProviderError,
+} from "./providers.ts";
 
 type FetchFn = typeof fetch;
 
@@ -35,6 +43,7 @@ export function parseJsonObject(text: string): unknown {
 interface StructuredOpts {
   fetchFn?: FetchFn;
   validateExtra?: (value: unknown) => string | null;
+  maxTokens?: number;
 }
 
 async function generateStructured<T>(
@@ -45,10 +54,34 @@ async function generateStructured<T>(
   opts: StructuredOpts = {},
 ): Promise<T> {
   let lastText = "";
+  let maxTokens = opts.maxTokens ?? DEFAULT_MAX_TOKENS;
+  let lastFinishReason: string | null = null;
+  let lastUsage: ProviderDiagnostics["usage"] = null;
+
+  const diagnostics = (): ProviderDiagnostics => ({
+    finishReason: lastFinishReason,
+    usage: lastUsage,
+    maxTokens,
+  });
+
   const attempt = async (sys: string, usr: string): Promise<T> => {
-    const text = await chatText(creds, { system: sys, user: usr }, { fetchFn: opts.fetchFn });
-    lastText = text;
-    const parsed = parseJsonObject(text);
+    const result = await chatCompletion(
+      creds,
+      { system: sys, user: usr, maxTokens },
+      {
+        fetchFn: opts.fetchFn,
+        onLimitFallback: ({ fallback }) => {
+          maxTokens = fallback;
+        },
+      },
+    );
+    lastText = result.text;
+    lastFinishReason = result.finishReason;
+    lastUsage = result.usage;
+    if (result.truncated) {
+      throw new ProviderError("truncated", `reply_truncated:${result.finishReason}`, diagnostics());
+    }
+    const parsed = parseJsonObject(result.text);
     const value = schema.parse(parsed);
     const extraError = opts.validateExtra?.(value);
     if (extraError) throw new Error(extraError);
@@ -58,15 +91,29 @@ async function generateStructured<T>(
   try {
     return await attempt(system, user);
   } catch (e) {
-    if (e instanceof ProviderError && e.code !== "invalid") throw e;
-    const detail = e instanceof Error ? e.message.slice(0, 1500) : "invalid_output";
+    if (e instanceof ProviderError && e.code !== "invalid" && e.code !== "truncated") {
+      if (!e.diagnostics) e.diagnostics = diagnostics();
+      throw e;
+    }
+    const truncated = e instanceof ProviderError && e.code === "truncated";
+    const detail = truncated
+      ? "Your previous reply was cut off by the output token limit before the JSON was complete."
+      : e instanceof Error
+        ? e.message.slice(0, 1500)
+        : "invalid_output";
+    const repairHint = truncated
+      ? "\nReturn a complete, corrected single JSON object only. Be more concise: shorten speaker notes to 1-2 short sentences per slide and trim long lists so the whole JSON fits within the output limit."
+      : "";
     // One automatic repair attempt (F06), still inside the same job/credit.
-    const repairUser = `${user}\n\n---\nYour previous reply was invalid. Validation problem: ${detail}\nPrevious reply (truncated):\n${wrapData(lastText.slice(0, 3000))}\nReturn a corrected single JSON object only.`;
+    const repairUser = `${user}\n\n---\nYour previous reply was invalid. Validation problem: ${detail}\nPrevious reply (truncated):\n${wrapData(lastText.slice(0, 3000))}\nReturn a corrected single JSON object only.${repairHint}`;
     try {
       return await attempt(system, repairUser);
     } catch (e2) {
-      if (e2 instanceof ProviderError) throw e2;
-      throw new ProviderError("invalid", "invalid_after_repair");
+      if (e2 instanceof ProviderError) {
+        if (!e2.diagnostics) e2.diagnostics = diagnostics();
+        throw e2;
+      }
+      throw new ProviderError("invalid", "invalid_after_repair", diagnostics());
     }
   }
 }
@@ -113,7 +160,7 @@ export interface DeckInput {
 }
 
 const LAYOUT_SPEC =
-  'Each slide: {"ly": one of cover|bullets|two|code|diagram|quote|stats|timeline|table|cards|callout|split|media|end, "kick": short mono label, "t": title, "notes": speaker notes}. ' +
+  'Each slide: {"ly": one of cover|bullets|two|code|diagram|quote|stats|timeline|table|cards|callout|split|media|end, "kick": short mono label, "t": title, "notes": 1-2 short speaker sentences (never long paragraphs)}. ' +
   'cover/end add "sub". ' +
   'bullets adds "items":[...short points] and optional "p". ' +
   'two adds "cols":[{"h":heading,"items":[...]},{"h":...,"items":[...]}]. ' +
@@ -158,9 +205,11 @@ export async function generateDeck(
     }).\n\n` +
     `JSON shape: ${jsonShape}\n` +
     `${stockInstruction}\n` +
+    `Keep speaker notes concise: 1-2 short sentences per slide.\n` +
     `${LAYOUT_SPEC}\n\nOutline:\n${wrapData(JSON.stringify(input.outline))}\n\nSource material:\n${wrapData(source)}`;
   const deck = await generateStructured(creds, SYSTEM_BASE, user, deckSchema, {
     ...opts,
+    maxTokens: opts.maxTokens ?? MAX_OUTPUT_TOKENS,
     validateExtra: (v) => {
       const d = v as DeckDocument;
       if (d.slides.length !== input.slideCount) {

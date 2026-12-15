@@ -139,6 +139,7 @@ export function jobErrorText(
     "timeout",
     "expired",
     "invalid",
+    "truncated",
     "config",
   ];
   if (providerKeys.includes(code)) {

@@ -34,6 +34,7 @@ function errorStatus(code: ProviderErrorCode): 400 | 429 | 502 | 504 {
     case "timeout":
       return 504;
     case "invalid":
+    case "truncated":
       return 502;
     default:
       return 400;

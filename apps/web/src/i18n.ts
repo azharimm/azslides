@@ -504,6 +504,8 @@ const en = {
   "provider.err.timeout": "The provider timed out. Try again.",
   "provider.err.expired": "Key forgotten or expired. Add it again.",
   "provider.err.invalid": "The provider reply could not be read. Try again.",
+  "provider.err.truncated":
+    "The provider stopped early because the reply hit its length limit. Try again, or shorten your input or speaker notes.",
   "provider.err.config": "Settings incomplete: model, base URL, or account ID is missing.",
   "usage.title": "Usage & free credit",
   "usage.credit": "Free AI credit",
@@ -1469,6 +1471,8 @@ const id: Record<StringKey, string> = {
   "provider.err.timeout": "Provider kehabisan waktu. Coba lagi.",
   "provider.err.expired": "Key dilupakan atau kedaluwarsa. Masukkan lagi.",
   "provider.err.invalid": "Balasan provider tidak bisa dibaca. Coba lagi.",
+  "provider.err.truncated":
+    "Balasan provider terpotong karena mencapai batas panjang. Coba lagi, atau persingkat input atau catatan pembicara.",
   "provider.err.config": "Pengaturan belum lengkap: model, base URL, atau account ID kosong.",
   "usage.title": "Pemakaian & kredit gratis",
   "usage.credit": "Kredit AI gratis",
