@@ -5,21 +5,67 @@ import { LogoMark } from "../components/Logo.tsx";
 import { t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
 
-/** Custom 404 page matching the AzSlides marketing hero & slide-card language. */
+type NotFoundKind = "page" | "deck";
+
+/** Route-level 404 (TanStack passes no props). */
 export function NotFoundPage() {
+  return <NotFoundView kind="page" />;
+}
+
+/** Deck-level 404 shown when a deck is missing, deleted, or private to another account. */
+export function DeckNotFoundPage() {
+  return <NotFoundView kind="deck" />;
+}
+
+function NotFoundView({ kind }: { kind: NotFoundKind }) {
   const { user, lang } = useSession();
   const pathname = useLocation({ select: (l) => l.pathname });
+  const isDeck = kind === "deck";
+
+  const badgeKey = isDeck
+    ? user
+      ? "notFound.deck.badge"
+      : "notFound.deck.guestBadge"
+    : "notFound.badge";
+  const titleLeadKey = isDeck
+    ? user
+      ? "notFound.deck.titleLead"
+      : "notFound.deck.guestTitleLead"
+    : "notFound.titleLead";
+  const titleEmKey = isDeck
+    ? user
+      ? "notFound.deck.titleEm"
+      : "notFound.deck.guestTitleEm"
+    : "notFound.titleEm";
+  const bodyKey = isDeck
+    ? user
+      ? "notFound.deck.bodySignedIn"
+      : "notFound.deck.bodyGuest"
+    : "notFound.body";
+  const kickerKey = isDeck ? "notFound.deck.slideKicker" : "notFound.slideKicker";
+  const slideTitleKey = isDeck ? "notFound.deck.slideTitle" : "notFound.slideTitle";
+  const slideSubKey = isDeck ? "notFound.deck.slideSub" : "notFound.slideSub";
+
+  const pageTitle =
+    lang === "id"
+      ? isDeck
+        ? user
+          ? "404 · Deck tidak ditemukan — AzSlides"
+          : "404 · Deck tidak dapat diakses — AzSlides"
+        : "404 · Halaman tidak ditemukan — AzSlides"
+      : isDeck
+        ? user
+          ? "404 · Deck not found — AzSlides"
+          : "404 · Deck unavailable — AzSlides"
+        : "404 · Page not found — AzSlides";
 
   useEffect(() => {
     const prev = document.title;
-    document.title =
-      lang === "id"
-        ? "404 · Halaman tidak ditemukan — AzSlides"
-        : "404 · Page not found — AzSlides";
+    document.title = pageTitle;
     return () => {
       document.title = prev;
     };
-  }, [lang]);
+  }, [pageTitle]);
 
   return (
     <section className="nf-page" aria-labelledby="nf-heading">
@@ -34,7 +80,7 @@ export function NotFoundPage() {
           <div className="nf-meta">
             <span className="badge spark">
               <Icon name="circle-alert" size="sm" />
-              {t(lang, "notFound.badge")}
+              {t(lang, badgeKey)}
             </span>
             <code className="nf-path" title={pathname}>
               {pathname}
@@ -42,13 +88,37 @@ export function NotFoundPage() {
           </div>
 
           <h1 id="nf-heading" className="h1-display nf-title">
-            {t(lang, "notFound.titleLead")} <em>{t(lang, "notFound.titleEm")}</em>
+            {t(lang, titleLeadKey)} <em>{t(lang, titleEmKey)}</em>
           </h1>
 
-          <p className="lead">{t(lang, "notFound.body")}</p>
+          <p className="lead">{t(lang, bodyKey)}</p>
 
           <div className="cta">
-            {user ? (
+            {isDeck ? (
+              user ? (
+                <>
+                  <Link className="btn primary lg" to="/dashboard">
+                    <Icon name="layout-grid" size="sm" />
+                    {t(lang, "notFound.backDecks")}
+                  </Link>
+                  <Link className="btn lg" to="/new">
+                    <Icon name="sparkles" size="sm" />
+                    {t(lang, "notFound.deck.newDeck")}
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link className="btn primary lg" to="/auth">
+                    <Icon name="key-round" size="sm" />
+                    {t(lang, "notFound.deck.signIn")}
+                  </Link>
+                  <Link className="btn lg" to="/templates">
+                    <Icon name="presentation" size="sm" />
+                    {t(lang, "notFound.seeExamples")}
+                  </Link>
+                </>
+              )
+            ) : user ? (
               <>
                 <Link className="btn primary lg" to="/dashboard">
                   <Icon name="layout-grid" size="sm" />
@@ -81,13 +151,13 @@ export function NotFoundPage() {
             </div>
             <div className="sframe nf-slide">
               <div className="nf-slide-top">
-                <span className="nf-kick">{t(lang, "notFound.slideKicker")}</span>
+                <span className="nf-kick">{t(lang, kickerKey)}</span>
                 <span className="nf-spark" />
               </div>
               <div className="nf-slide-body">
                 <div className="nf-code">404</div>
-                <div className="nf-slide-title">{t(lang, "notFound.slideTitle")}</div>
-                <div className="nf-slide-sub">{t(lang, "notFound.slideSub")}</div>
+                <div className="nf-slide-title">{t(lang, slideTitleKey)}</div>
+                <div className="nf-slide-sub">{t(lang, slideSubKey)}</div>
                 <div className="nf-bars">
                   <span />
                   <span />

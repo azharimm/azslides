@@ -2,6 +2,7 @@ import type { CoreTemplateId } from "@azslides/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { apiGetDeck, type DeckContent } from "../api.ts";
+import { MarketingChrome } from "../components/Chrome.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { LogoMark } from "../components/Logo.tsx";
 import { SlidePreview } from "../components/SlidePreview.tsx";
@@ -9,6 +10,7 @@ import { LangSwitch } from "../components/ThemeToggle.tsx";
 import { EXAMPLES } from "../examples.ts";
 import { bi, t } from "../i18n.ts";
 import { useSession } from "../session.tsx";
+import { DeckNotFoundPage } from "./NotFound.tsx";
 
 function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -201,11 +203,10 @@ export function PresenterPage() {
 
   if (missing) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-14">
-        <p className="card p-6">{t(lang, "deck.notFound")}</p>
-        <Link to="/dashboard" className="btn-ghost mt-5 inline-flex">
-          {t(lang, "deck.backDashboard")}
-        </Link>
+      <div className="present-nf">
+        <MarketingChrome>
+          <DeckNotFoundPage />
+        </MarketingChrome>
       </div>
     );
   }

@@ -35,6 +35,7 @@ import {
   mediaUrl,
   type StockPhotoItem,
 } from "../api.ts";
+import { MarketingChrome } from "../components/Chrome.tsx";
 import { ExportModal } from "../components/ExportModal.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { LogoMark } from "../components/Logo.tsx";
@@ -59,6 +60,7 @@ import {
 } from "../lib/slide-layout.ts";
 import { useSession } from "../session.tsx";
 import { jobErrorText } from "./NewDeck.tsx";
+import { DeckNotFoundPage } from "./NotFound.tsx";
 
 const LAYOUT_BUTTONS: { ly: DeckSlide["ly"]; icon: IconName; labelKey: StringKey }[] = [
   { ly: "cover", icon: "presentation", labelKey: "layout.cover" },
@@ -599,32 +601,11 @@ export function DeckViewPage() {
     return <EditorSkeleton label={t(lang, "common.loading")} />;
   }
 
-  if (!user) {
+  if (!user || missing) {
     return (
-      <div className="content" style={{ maxWidth: 640, paddingTop: 56 }}>
-        <div className="card" style={{ padding: 24 }}>
-          <p>
-            {t(lang, "settings.signInPrompt")}{" "}
-            <Link to="/auth" style={{ color: "var(--accent-ink)", fontWeight: 700 }}>
-              {t(lang, "nav.signIn")} →
-            </Link>
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (missing) {
-    return (
-      <div className="content" style={{ maxWidth: 640, paddingTop: 56 }}>
-        <div className="card" style={{ padding: 24, display: "grid", gap: 14 }}>
-          <p>{t(lang, "deck.notFound")}</p>
-          <Link to="/dashboard" className="btn" style={{ justifySelf: "start" }}>
-            <Icon name="arrow-left" size="sm" />
-            {t(lang, "deck.backDashboard")}
-          </Link>
-        </div>
-      </div>
+      <MarketingChrome>
+        <DeckNotFoundPage />
+      </MarketingChrome>
     );
   }
 

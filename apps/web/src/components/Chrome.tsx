@@ -105,7 +105,7 @@ export function MarketingChrome({ children }: { children: ReactNode }) {
                 </Link>
                 <button
                   type="button"
-                  className="btn ghost"
+                  className="btn ghost hide-sm"
                   onClick={() => void signOut()}
                   style={{ height: 36 }}
                 >

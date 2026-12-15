@@ -460,6 +460,21 @@ const en = {
   "notFound.slideKicker": "SLIDE 404 · MISSING",
   "notFound.slideTitle": "Nothing on this slide",
   "notFound.slideSub": "Requested address is not part of this presentation.",
+  "notFound.deck.badge": "404 · Deck not found",
+  "notFound.deck.guestBadge": "404 · Deck unavailable",
+  "notFound.deck.titleLead": "This deck has left the",
+  "notFound.deck.titleEm": "stage",
+  "notFound.deck.bodySignedIn":
+    "The link may be mistyped, the deck may have been deleted, or it never finished saving. Head back to your decks or start a fresh one.",
+  "notFound.deck.guestTitleLead": "Sign in to check this",
+  "notFound.deck.guestTitleEm": "deck",
+  "notFound.deck.bodyGuest":
+    "Decks are private to their owner's account. Sign in with the account that owns it, or explore an example deck first.",
+  "notFound.deck.slideKicker": "DECK 404 · OFF STAGE",
+  "notFound.deck.slideTitle": "This deck isn't on stage",
+  "notFound.deck.slideSub": "Check the address, or head back and pick another deck.",
+  "notFound.deck.newDeck": "Create a new deck",
+  "notFound.deck.signIn": "Sign in to open your deck",
 
   "provider.title": "LLM provider",
   "provider.saved": "Saved",
@@ -1410,6 +1425,21 @@ const id: Record<StringKey, string> = {
   "notFound.slideKicker": "SLIDE 404 · TIDAK ADA",
   "notFound.slideTitle": "Slide ini tidak ditemukan",
   "notFound.slideSub": "Alamat yang diminta tidak ada di presentasi ini.",
+  "notFound.deck.badge": "404 · Deck tidak ditemukan",
+  "notFound.deck.guestBadge": "404 · Deck tidak dapat diakses",
+  "notFound.deck.titleLead": "Deck ini sudah tidak ada di",
+  "notFound.deck.titleEm": "panggung",
+  "notFound.deck.bodySignedIn":
+    "Tautannya mungkin salah ketik, deck sudah dihapus, atau sebelumnya gagal tersimpan. Kembali ke daftar deck kamu atau buat deck baru.",
+  "notFound.deck.guestTitleLead": "Masuk untuk memeriksa",
+  "notFound.deck.guestTitleEm": "deck ini",
+  "notFound.deck.bodyGuest":
+    "Deck bersifat privat untuk akun pemiliknya. Masuk dengan akun pemiliknya, atau lihat contoh deck dulu.",
+  "notFound.deck.slideKicker": "DECK 404 · TIDAK ADA",
+  "notFound.deck.slideTitle": "Deck ini tidak ada di panggung",
+  "notFound.deck.slideSub": "Periksa alamatnya, atau kembali dan pilih deck lain.",
+  "notFound.deck.newDeck": "Buat deck baru",
+  "notFound.deck.signIn": "Masuk untuk membuka deck",
 
   "provider.title": "Provider LLM",
   "provider.saved": "Tersimpan",

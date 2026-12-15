@@ -2592,6 +2592,18 @@ a.brand {
     gap: 8px;
   }
 }
+@media (max-width: 360px) {
+  .nav-in {
+    padding: 0 10px;
+    gap: 4px;
+  }
+  .nav-links {
+    gap: 3px;
+  }
+  .nav-links .btn.ghost {
+    padding: 0 9px;
+  }
+}
 
 /* design .btn system (new components; legacy .btn-primary/.btn-ghost remain below) */
 .btn {
@@ -7938,6 +7950,15 @@ body.pg-editor {
   background: #07060c;
   color: #f3f1f9;
   overflow: hidden;
+}
+/* Presenter missing-deck 404: scrollable light/dark surface over the stage lock. */
+.present-nf {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: auto;
+  background: var(--canvas);
+  color: var(--ink);
 }
 .pr {
   position: fixed;
